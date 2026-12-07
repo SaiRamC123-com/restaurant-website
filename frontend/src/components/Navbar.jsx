@@ -17,9 +17,9 @@ export default function Navbar() {
   }, [])
 
   const links = [
-    { href: '#menu', label: 'Menu' },
-    { href: '#reserve', label: 'Reserve' },
-    { href: '#about', label: 'About' },
+    { href: '/#menu', label: 'Menu' },
+    { href: '/#reserve', label: 'Reserve' },
+    { href: '/#about', label: 'About' },
   ]
 
   return (

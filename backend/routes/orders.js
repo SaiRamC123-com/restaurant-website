@@ -1,54 +1,236 @@
 const express = require('express')
 const router = express.Router()
-const { db } = require('../firebase')
+const { db, FieldValue } = require('../firebase')
+const { verifyToken, requireRole, optionalAuth } = require('../middleware/auth')
 
-// Create a new order
-router.post('/', async (req, res) => {
+const DEFAULT_RESTAURANT_ID = 'saffron-ember'
+const TAX_RATE = 0.05
+
+// Create a new order (customer dine-in or online)
+router.post('/', optionalAuth, async (req, res) => {
   try {
-    const { items, subtotal, customerName, phone, tableNumber } = req.body
+    const {
+      items,
+      customerName,
+      phone,
+      customerPhone,
+      email,
+      address,
+      orderType = 'dine_in',
+      tableId = null,
+      tableNumber = null,
+      sessionId = null,
+      paymentMethod = 'cash',
+      discount = 0,
+      restaurantId = DEFAULT_RESTAURANT_ID,
+    } = req.body
 
-    if (!items || items.length === 0) {
+    if (!items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'Order must contain at least one item' })
     }
 
+    const cleanPhone = (customerPhone || phone || '').trim()
+    const cleanName = (customerName || 'Guest').trim()
+
+    // Server-side price snapshot & validation
+    const validatedItems = []
+    let subtotal = 0
+
+    for (const item of items) {
+      const qty = Math.max(1, Number(item.qty || item.quantity || 1))
+      let unitPrice = Number(item.price || 0)
+      let itemName = item.name || 'Menu Item'
+
+      if (item.id) {
+        const menuSnap = await db.collection('menuItems').doc(String(item.id)).get()
+        if (menuSnap.exists) {
+          const menuData = menuSnap.data()
+          unitPrice = Number(menuData.price || unitPrice)
+          itemName = menuData.name || itemName
+        }
+      }
+
+      const lineTotal = unitPrice * qty
+      subtotal += lineTotal
+      validatedItems.push({
+        id: String(item.id || ''),
+        name: itemName,
+        price: unitPrice,
+        qty,
+        lineTotal,
+      })
+    }
+
+    const tax = Math.round(subtotal * TAX_RATE * 100) / 100
+    const safeDiscount = Math.max(0, Number(discount) || 0)
+    const totalAmount = Math.max(0, Math.round((subtotal + tax - safeDiscount) * 100) / 100)
+
+    // Upsert customer record if phone is provided
+    let customerId = req.user?.uid || null
+    if (cleanPhone) {
+      const custQuery = await db
+        .collection('customers')
+        .where('phone', '==', cleanPhone)
+        .limit(1)
+        .get()
+
+      if (custQuery.empty) {
+        const custRef = await db.collection('customers').add({
+          restaurantId,
+          name: cleanName,
+          phone: cleanPhone,
+          email: email || '',
+          address: address || '',
+          totalOrders: 1,
+          totalSpent: 0,
+          lastOrderAt: FieldValue.serverTimestamp(),
+          createdAt: FieldValue.serverTimestamp(),
+        })
+        customerId = custRef.id
+      } else {
+        const custDoc = custQuery.docs[0]
+        customerId = custDoc.id
+        await custDoc.ref.update({
+          name: cleanName,
+          email: email || custDoc.data().email || '',
+          address: address || custDoc.data().address || '',
+          totalOrders: FieldValue.increment(1),
+          lastOrderAt: FieldValue.serverTimestamp(),
+        })
+      }
+    }
+
+    // Handle dine-in session
+    let activeSessionId = sessionId
+    if (orderType === 'dine_in' && tableNumber) {
+      if (!activeSessionId) {
+        const sessionRef = await db.collection('diningSessions').add({
+          restaurantId,
+          tableId: tableId || `table-${tableNumber}`,
+          tableNumber: Number(tableNumber),
+          customerName: cleanName,
+          customerPhone: cleanPhone,
+          status: 'active',
+          createdAt: FieldValue.serverTimestamp(),
+        })
+        activeSessionId = sessionRef.id
+
+        if (tableId) {
+          await db.collection('tables').doc(tableId).set(
+            {
+              status: 'ordering',
+              currentSessionId: activeSessionId,
+              customerName: cleanName,
+              customerPhone: cleanPhone,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          )
+        }
+      }
+    }
+
     const order = {
-      items,
+      restaurantId,
+      customerId,
+      customerName: cleanName,
+      customerPhone: cleanPhone,
+      phone: cleanPhone,
+      email: email || '',
+      address: address || '',
+      orderType,
+      tableId,
+      tableNumber: tableNumber ? Number(tableNumber) : null,
+      sessionId: activeSessionId,
+      items: validatedItems,
       subtotal,
-      customerName: customerName || 'Guest',
-      phone: phone || '',
-      tableNumber: tableNumber || null,
-      status: 'received',
-      createdAt: new Date().toISOString(),
+      tax,
+      discount: safeDiscount,
+      totalAmount,
+      orderStatus: 'new',
+      status: 'new',
+      paymentStatus: 'pending',
+      paymentMethod,
+      createdAt: FieldValue.serverTimestamp(),
+      orderedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
     }
 
     const docRef = await db.collection('orders').add(order)
-    res.status(201).json({ id: docRef.id, ...order })
+    const invoiceNumber = `SE-${new Date().getFullYear()}-${docRef.id.slice(-6).toUpperCase()}`
+
+    // Idempotent digital invoice linked 1:1 with orderId
+    await db.collection('invoices').doc(docRef.id).set({
+      invoiceId: docRef.id,
+      invoiceNumber,
+      orderId: docRef.id,
+      restaurantId,
+      customerId,
+      customerName: cleanName,
+      customerPhone: cleanPhone,
+      orderType,
+      tableNumber: tableNumber ? Number(tableNumber) : null,
+      itemsSnapshot: validatedItems,
+      subtotal,
+      discount: safeDiscount,
+      taxBreakdown: { gstRate: TAX_RATE, gstAmount: tax },
+      totalAmount,
+      currency: 'INR',
+      paymentMethod,
+      paymentStatus: 'pending',
+      invoiceStatus: 'issued',
+      createdAt: FieldValue.serverTimestamp(),
+    })
+
+    await docRef.update({ invoiceId: docRef.id, invoiceNumber })
+
+    res.status(201).json({
+      id: docRef.id,
+      orderId: docRef.id,
+      invoiceId: docRef.id,
+      invoiceNumber,
+      sessionId: activeSessionId,
+      subtotal,
+      tax,
+      totalAmount,
+      orderStatus: 'new',
+      paymentStatus: 'pending',
+    })
   } catch (err) {
-    console.error(err)
+    console.error('Create order error:', err)
     res.status(500).json({ error: 'Failed to place order' })
   }
 })
 
-// Get all orders (for owner dashboard)
-router.get('/', async (req, res) => {
+// Get all orders (staff only)
+router.get('/', verifyToken, requireRole('owner', 'manager', 'kitchen', 'cashier'), async (req, res) => {
   try {
-    const snapshot = await db.collection('orders').orderBy('createdAt', 'desc').get()
+    const snapshot = await db.collection('orders').orderBy('createdAt', 'desc').limit(200).get()
     const orders = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
     res.json(orders)
   } catch (err) {
-    console.error(err)
+    console.error('Fetch orders error:', err)
     res.status(500).json({ error: 'Failed to fetch orders' })
   }
 })
 
-// Update order status
-router.patch('/:id', async (req, res) => {
+// Update order status (staff only)
+router.patch('/:id', verifyToken, requireRole('owner', 'manager', 'kitchen', 'cashier'), async (req, res) => {
   try {
-    const { status } = req.body
-    await db.collection('orders').doc(req.params.id).update({ status })
+    const { orderStatus, status, paymentStatus } = req.body
+    const updates = { updatedAt: FieldValue.serverTimestamp() }
+    if (orderStatus || status) {
+      const nextStatus = orderStatus || status
+      updates.orderStatus = nextStatus
+      updates.status = nextStatus
+    }
+    if (paymentStatus) {
+      updates.paymentStatus = paymentStatus
+    }
+    await db.collection('orders').doc(req.params.id).update(updates)
     res.json({ success: true })
   } catch (err) {
-    console.error(err)
+    console.error('Update order error:', err)
     res.status(500).json({ error: 'Failed to update order' })
   }
 })

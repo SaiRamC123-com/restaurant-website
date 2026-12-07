@@ -1,0 +1,90 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function hasRole(roles) {
+      return isSignedIn() && userDoc().role in roles;
+    }
+
+    function sameRestaurant(restaurantId) {
+      return isSignedIn() && userDoc().restaurantId == restaurantId;
+    }
+
+    // Public restaurant info, categories, and menu items
+    match /restaurants/{restaurantId} {
+      allow read: if true;
+      allow write: if hasRole(['owner', 'manager']) && sameRestaurant(restaurantId);
+    }
+
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if hasRole(['owner', 'manager']);
+    }
+
+    match /menuItems/{itemId} {
+      allow read: if true;
+      allow write: if hasRole(['owner', 'manager']);
+    }
+
+    match /tables/{tableId} {
+      allow read: if true;
+      allow write: if hasRole(['owner', 'manager', 'cashier']);
+    }
+
+    // Users & Staff
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || hasRole(['owner', 'manager']));
+      allow create: if isSignedIn() && request.auth.uid == uid;
+      allow update, delete: if hasRole(['owner']);
+    }
+
+    // Customers (protected PII)
+    match /customers/{customerId} {
+      allow read, write: if hasRole(['owner', 'manager', 'cashier']);
+    }
+
+    // Dining sessions
+    match /diningSessions/{sessionId} {
+      allow read: if true;
+      allow create, update: if hasRole(['owner', 'manager', 'cashier']) || isSignedIn();
+      allow delete: if hasRole(['owner']);
+    }
+
+    // Orders
+    match /orders/{orderId} {
+      allow read: if true;
+      allow create: if true;
+      allow update: if hasRole(['owner', 'manager', 'kitchen', 'cashier']);
+      allow delete: if hasRole(['owner']);
+    }
+
+    // Bills & Payments (financial records)
+    match /bills/{billId} {
+      allow read: if hasRole(['owner', 'manager', 'cashier']);
+      allow write: if hasRole(['owner', 'manager', 'cashier']);
+    }
+
+    match /invoices/{invoiceId} {
+      allow read: if true;
+      allow write: if hasRole(['owner', 'manager', 'cashier']);
+    }
+
+    match /payments/{paymentId} {
+      allow read: if hasRole(['owner', 'manager', 'cashier']);
+      allow write: if hasRole(['owner', 'manager', 'cashier']);
+    }
+
+    // Reservations
+    match /reservations/{resId} {
+      allow create: if true;
+      allow read, update, delete: if hasRole(['owner', 'manager']);
+    }
+  }
+}
