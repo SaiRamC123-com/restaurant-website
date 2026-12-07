@@ -6,8 +6,11 @@ export default function MenuItemCard({ item, onOpen }) {
   const [qty, setQty] = useState(1)
   const { addItem } = useCart()
 
+  const isAvailable = item.available !== false
+
   function handleAdd(e) {
     e.stopPropagation() // prevent triggering onOpen when clicking Add
+    if (!isAvailable) return
     addItem(item, qty)
     setQty(1)
   }
@@ -48,6 +51,11 @@ export default function MenuItemCard({ item, onOpen }) {
             className={`w-2 h-2 rounded-full ${item.isVeg ? 'bg-emerald-600' : 'bg-rose-700'}`}
           />
         </span>
+        {!isAvailable && (
+          <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-ink/85 text-cream text-[10px] font-mono uppercase">
+            Sold Out
+          </span>
+        )}
       </div>
 
       <div className="p-4">

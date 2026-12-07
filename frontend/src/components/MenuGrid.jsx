@@ -1,15 +1,44 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence } from 'framer-motion'
-import { menu, categories } from '../data/menu.js'
+import { collection, onSnapshot } from 'firebase/firestore'
+import { db } from '../firebase'
+import { menu as staticMenu, categories as staticCategories } from '../data/menu.js'
 import CategoryTabs from './CategoryTabs.jsx'
 import MenuItemCard from './MenuItemCard.jsx'
 import ItemDetailModal from './ItemDetailModal.jsx'
 
 export default function MenuGrid() {
-  const [active, setActive] = useState(categories[0])
+  const [active, setActive] = useState(staticCategories[0])
   const [selectedItem, setSelectedItem] = useState(null)
+  const [firestoreItems, setFirestoreItems] = useState([])
 
-  const filteredItems = menu.filter((item) => item.category === active)
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, 'menuItems'), (snap) => {
+      const list = snap.docs
+        .map((d) => {
+          const data = d.data()
+          return {
+            id: d.id,
+            ...data,
+            image: data.imageUrl || data.image || '/images/paneer-tikka.jpg',
+            desc: data.description || data.desc || '',
+            isVeg: data.isVegetarian ?? data.isVeg ?? data.veg ?? true,
+            available: data.isAvailable ?? data.available ?? true,
+          }
+        })
+        .filter((item) => item.isArchived !== true)
+      setFirestoreItems(list)
+    })
+    return () => unsub()
+  }, [])
+
+  const mergedMenu = useMemo(() => {
+    const byId = new Map(staticMenu.map((m) => [String(m.id), { ...m, available: true }]))
+    firestoreItems.forEach((f) => byId.set(String(f.id), f))
+    return Array.from(byId.values())
+  }, [firestoreItems])
+
+  const filteredItems = mergedMenu.filter((item) => item.category === active)
 
   return (
     <section id="menu" className="max-w-6xl mx-auto px-6 py-20 scroll-mt-20">

@@ -11,7 +11,8 @@ import {
   setDoc,
   serverTimestamp,
 } from 'firebase/firestore'
-import { db } from '../firebase'
+import { db, storage } from '../firebase'
+import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage'
 import { useAuth } from '../context/AuthContext'
 import { playNotificationSound } from '../utils/sound'
 import { QRCodeSVG } from 'qrcode.react'
@@ -79,7 +80,22 @@ export default function OwnerDashboard() {
 
   // Forms
   const [newTableNum, setNewTableNum] = useState('')
-  const [newMenu, setNewMenu] = useState({ name: '', price: '', category: 'Main Course', description: '' })
+  const [newMenu, setNewMenu] = useState({
+    name: '',
+    price: '',
+    discountPrice: '',
+    category: 'Veg Mains',
+    description: '',
+    imageUrl: '',
+    isVegetarian: true,
+    isAvailable: true,
+    isBestseller: false,
+    preparationTime: '15 mins',
+  })
+  const [editingMenuId, setEditingMenuId] = useState(null)
+  const [menuSearch, setMenuSearch] = useState('')
+  const [menuFilter, setMenuFilter] = useState('active')
+  const [uploadProgress, setUploadProgress] = useState(0)
 
   const prevOrderCount = useRef(0)
 
@@ -330,31 +346,85 @@ export default function OwnerDashboard() {
     })
   }
 
+  const handleImageUpload = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) return
+    const storageRef = ref(storage, `menu-images/${Date.now()}-${file.name}`)
+    const task = uploadBytesResumable(storageRef, file)
+    task.on(
+      'state_changed',
+      (snap) => setUploadProgress(Math.round((snap.bytesTransferred / snap.totalBytes) * 100)),
+      () => setUploadProgress(0),
+      async () => {
+        const url = await getDownloadURL(task.snapshot.ref)
+        setNewMenu((prev) => ({ ...prev, imageUrl: url }))
+        setUploadProgress(0)
+      }
+    )
+  }
+
   const handleAddMenu = async (e) => {
     e.preventDefault()
-    if (!newMenu.name || !newMenu.price) return
-    await addDoc(collection(db, 'menuItems'), {
+    if (!newMenu.name.trim() || Number(newMenu.price) <= 0) return
+    const payload = {
       restaurantId: 'saffron-ember',
-      name: newMenu.name,
+      name: newMenu.name.trim(),
       price: Number(newMenu.price),
+      discountPrice: newMenu.discountPrice ? Number(newMenu.discountPrice) : null,
       category: newMenu.category,
-      description: newMenu.description,
-      available: true,
-      veg: true,
-      createdAt: serverTimestamp(),
+      description: newMenu.description.trim(),
+      imageUrl: newMenu.imageUrl || '/images/paneer-tikka.jpg',
+      isVegetarian: Boolean(newMenu.isVegetarian),
+      isVeg: Boolean(newMenu.isVegetarian),
+      isAvailable: Boolean(newMenu.isAvailable),
+      available: Boolean(newMenu.isAvailable),
+      isBestseller: Boolean(newMenu.isBestseller),
+      preparationTime: newMenu.preparationTime || '15 mins',
+      isArchived: false,
+      updatedAt: serverTimestamp(),
+      updatedBy: profile?.email || 'owner',
+    }
+    if (editingMenuId) {
+      await updateDoc(doc(db, 'menuItems', editingMenuId), payload)
+      setEditingMenuId(null)
+    } else {
+      await addDoc(collection(db, 'menuItems'), {
+        ...payload,
+        createdAt: serverTimestamp(),
+        createdBy: profile?.email || 'owner',
+      })
+    }
+    setNewMenu({
+      name: '',
+      price: '',
+      discountPrice: '',
+      category: 'Veg Mains',
+      description: '',
+      imageUrl: '',
+      isVegetarian: true,
+      isAvailable: true,
+      isBestseller: false,
+      preparationTime: '15 mins',
     })
-    setNewMenu({ name: '', price: '', category: 'Main Course', description: '' })
   }
 
   const toggleMenuAvailability = async (item) => {
+    const next = !(item.isAvailable ?? item.available ?? true)
     await updateDoc(doc(db, 'menuItems', item.id), {
-      available: !item.available,
+      available: next,
+      isAvailable: next,
       updatedAt: serverTimestamp(),
     })
   }
 
-  const deleteMenuItem = async (id) => {
-    await deleteDoc(doc(db, 'menuItems', id))
+  const archiveMenuItem = async (id) => {
+    await updateDoc(doc(db, 'menuItems', id), {
+      isArchived: true,
+      available: false,
+      isAvailable: false,
+      updatedAt: serverTimestamp(),
+    })
   }
 
   const updateStaffRole = async (uid, role) => {
@@ -866,61 +936,180 @@ export default function OwnerDashboard() {
 
         {activeTab === 'menu' && (
           <div className="space-y-6">
-            <h1 className="font-display text-3xl">Menu Management</h1>
-            <form onSubmit={handleAddMenu} className="bg-white border border-ink/10 rounded-2xl p-6 grid grid-cols-1 md:grid-cols-4 gap-4">
-              <input
-                placeholder="Item name"
-                value={newMenu.name}
-                onChange={(e) => setNewMenu({ ...newMenu, name: e.target.value })}
-                className="px-4 py-2 rounded-xl border border-ink/15 text-sm"
-                required
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <h1 className="font-display text-3xl">Menu Management</h1>
+              <div className="flex gap-2">
+                <input
+                  placeholder="Search dishes..."
+                  value={menuSearch}
+                  onChange={(e) => setMenuSearch(e.target.value)}
+                  className="px-4 py-2 rounded-full border border-ink/15 bg-white text-sm"
+                />
+                <select
+                  value={menuFilter}
+                  onChange={(e) => setMenuFilter(e.target.value)}
+                  className="px-4 py-2 rounded-full border border-ink/15 bg-white text-sm"
+                >
+                  <option value="active">Active</option>
+                  <option value="unavailable">Unavailable</option>
+                  <option value="archived">Archived</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Menu Analytics */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {[
+                { label: 'Total Dishes', value: menuItems.length },
+                { label: 'Available', value: menuItems.filter((i) => !i.isArchived && (i.isAvailable ?? i.available ?? true)).length },
+                { label: 'Unavailable', value: menuItems.filter((i) => !i.isArchived && !(i.isAvailable ?? i.available ?? true)).length },
+                { label: 'Archived', value: menuItems.filter((i) => i.isArchived).length },
+              ].map((m) => (
+                <div key={m.label} className="bg-white border border-ink/10 rounded-2xl p-4">
+                  <p className="font-mono text-xs uppercase text-muted">{m.label}</p>
+                  <p className="font-display text-2xl mt-1">{m.value}</p>
+                </div>
+              ))}
+            </div>
+
+            <form onSubmit={handleAddMenu} className="bg-white border border-ink/10 rounded-2xl p-6 space-y-4">
+              <h2 className="font-display text-xl">{editingMenuId ? 'Edit Dish' : 'Add New Dish'}</h2>
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <input
+                  placeholder="Dish name *"
+                  value={newMenu.name}
+                  onChange={(e) => setNewMenu({ ...newMenu, name: e.target.value })}
+                  className="px-4 py-2 rounded-xl border border-ink/15 text-sm"
+                  required
+                />
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="Price (₹) *"
+                  value={newMenu.price}
+                  onChange={(e) => setNewMenu({ ...newMenu, price: e.target.value })}
+                  className="px-4 py-2 rounded-xl border border-ink/15 text-sm"
+                  required
+                />
+                <select
+                  value={newMenu.category}
+                  onChange={(e) => setNewMenu({ ...newMenu, category: e.target.value })}
+                  className="px-4 py-2 rounded-xl border border-ink/15 text-sm bg-white"
+                >
+                  {['Starters', 'Veg Mains', 'Non-veg Mains', 'Juices', 'Desserts', 'Special Combos'].map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+                <input
+                  placeholder="Prep time (e.g. 15 mins)"
+                  value={newMenu.preparationTime}
+                  onChange={(e) => setNewMenu({ ...newMenu, preparationTime: e.target.value })}
+                  className="px-4 py-2 rounded-xl border border-ink/15 text-sm"
+                />
+              </div>
+              <textarea
+                rows={2}
+                placeholder="Description"
+                value={newMenu.description}
+                onChange={(e) => setNewMenu({ ...newMenu, description: e.target.value })}
+                className="w-full px-4 py-2 rounded-xl border border-ink/15 text-sm"
               />
-              <input
-                type="number"
-                placeholder="Price (₹)"
-                value={newMenu.price}
-                onChange={(e) => setNewMenu({ ...newMenu, price: e.target.value })}
-                className="px-4 py-2 rounded-xl border border-ink/15 text-sm"
-                required
-              />
-              <input
-                placeholder="Category"
-                value={newMenu.category}
-                onChange={(e) => setNewMenu({ ...newMenu, category: e.target.value })}
-                className="px-4 py-2 rounded-xl border border-ink/15 text-sm"
-              />
-              <button
-                type="submit"
-                className="bg-ink text-cream rounded-xl py-2 text-sm hover:bg-gold hover:text-ink"
-              >
-                Add Dish
-              </button>
+              <div className="flex flex-wrap items-center gap-4 text-sm">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={newMenu.isVegetarian}
+                    onChange={(e) => setNewMenu({ ...newMenu, isVegetarian: e.target.checked })}
+                  />
+                  Vegetarian
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={newMenu.isAvailable}
+                    onChange={(e) => setNewMenu({ ...newMenu, isAvailable: e.target.checked })}
+                  />
+                  Available
+                </label>
+                <input type="file" accept="image/*" onChange={handleImageUpload} className="text-xs" />
+                {uploadProgress > 0 && <span className="text-xs font-mono text-gold-dark">Uploading {uploadProgress}%...</span>}
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  className="bg-ink text-cream px-6 py-2.5 rounded-full text-sm hover:bg-gold hover:text-ink"
+                >
+                  {editingMenuId ? 'Save Changes' : 'Add Dish'}
+                </button>
+                {editingMenuId && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingMenuId(null)}
+                    className="px-5 py-2.5 rounded-full border border-ink/15 text-sm"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </form>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {menuItems.map((item) => (
-                <div key={item.id} className="bg-white border border-ink/10 rounded-2xl p-5 flex justify-between items-center">
-                  <div>
-                    <h3 className="font-display text-lg">{item.name}</h3>
-                    <p className="text-xs text-muted">
-                      {item.category} • ₹{item.price}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => toggleMenuAvailability(item)}
-                      className={`px-3 py-1 rounded-full text-xs font-mono ${
-                        item.available ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                      }`}
-                    >
-                      {item.available ? 'Available' : 'Unavailable'}
-                    </button>
-                    <button onClick={() => deleteMenuItem(item.id)} className="text-muted hover:text-red-600">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
+              {menuItems
+                .filter((item) => {
+                  const q = menuSearch.toLowerCase()
+                  if (q && !(item.name || '').toLowerCase().includes(q)) return false
+                  if (menuFilter === 'archived') return item.isArchived === true
+                  if (menuFilter === 'unavailable') return !item.isArchived && !(item.isAvailable ?? item.available ?? true)
+                  return !item.isArchived
+                })
+                .map((item) => {
+                  const avail = item.isAvailable ?? item.available ?? true
+                  return (
+                    <div key={item.id} className="bg-white border border-ink/10 rounded-2xl p-5 flex justify-between items-center gap-3">
+                      <div>
+                        <h3 className="font-display text-lg">{item.name}</h3>
+                        <p className="text-xs text-muted">
+                          {item.category} • ₹{item.price}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => {
+                            setEditingMenuId(item.id)
+                            setNewMenu({
+                              name: item.name || '',
+                              price: String(item.price || ''),
+                              discountPrice: item.discountPrice ? String(item.discountPrice) : '',
+                              category: item.category || 'Veg Mains',
+                              description: item.description || '',
+                              imageUrl: item.imageUrl || item.image || '',
+                              isVegetarian: item.isVegetarian ?? item.veg ?? true,
+                              isAvailable: avail,
+                              isBestseller: Boolean(item.isBestseller),
+                              preparationTime: item.preparationTime || '15 mins',
+                            })
+                          }}
+                          className="px-3 py-1 rounded-full border border-ink/15 text-xs font-mono"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => toggleMenuAvailability(item)}
+                          className={`px-3 py-1 rounded-full text-xs font-mono ${
+                            avail ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                          }`}
+                        >
+                          {avail ? 'Available' : 'Sold Out'}
+                        </button>
+                        {!item.isArchived && (
+                          <button onClick={() => archiveMenuItem(item.id)} title="Archive" className="text-muted hover:text-red-600">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
             </div>
           </div>
         )}
