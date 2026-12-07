@@ -64,6 +64,9 @@ export default function OwnerDashboard() {
   const [invoices, setInvoices] = useState([])
   const [staff, setStaff] = useState([])
   const [invoiceSearch, setInvoiceSearch] = useState('')
+  const [invoicePayFilter, setInvoicePayFilter] = useState('all')
+  const [invoiceTypeFilter, setInvoiceTypeFilter] = useState('all')
+  const [selectedInvoice, setSelectedInvoice] = useState(null)
 
   // Filters
   const [orderTypeFilter, setOrderTypeFilter] = useState('all')
@@ -252,6 +255,47 @@ export default function OwnerDashboard() {
       status: nextStatus,
       updatedAt: serverTimestamp(),
     })
+
+    if (nextStatus === 'completed') {
+      const order = orders.find((o) => o.id === id)
+      if (order) {
+        const itemsSnapshot = (order.items || []).map((i) => ({
+          id: i.id || '',
+          name: i.name,
+          price: Number(i.price || 0),
+          qty: Number(i.qty || 1),
+          lineTotal: Number(i.lineTotal || Number(i.price || 0) * Number(i.qty || 1)),
+        }))
+        const subtotal = Number(order.subtotal || itemsSnapshot.reduce((s, i) => s + i.lineTotal, 0))
+        const gstAmount = Number(order.tax ?? Math.round(subtotal * 0.05 * 100) / 100)
+        const totalAmount = Number(order.totalAmount || subtotal + gstAmount)
+
+        await setDoc(
+          doc(db, 'invoices', id),
+          {
+            invoiceId: id,
+            invoiceNumber: order.invoiceNumber || `SE-${new Date().getFullYear()}-${id.slice(-6).toUpperCase()}`,
+            orderId: id,
+            restaurantId: order.restaurantId || 'saffron-ember',
+            customerName: order.customerName || 'Guest',
+            customerPhone: order.customerPhone || order.phone || '',
+            orderType: order.orderType || 'dine_in',
+            tableNumber: order.tableNumber || null,
+            itemsSnapshot,
+            subtotal,
+            discount: Number(order.discount || 0),
+            taxBreakdown: { gstRate: 0.05, gstAmount },
+            totalAmount,
+            currency: 'INR',
+            paymentMethod: order.paymentMethod || 'cash_on_delivery',
+            paymentStatus: order.paymentStatus || 'pending',
+            invoiceStatus: 'issued',
+            createdAt: order.createdAt || order.orderedAt || serverTimestamp(),
+          },
+          { merge: true }
+        )
+      }
+    }
   }
 
   const handleAddTable = async (e) => {
@@ -666,47 +710,157 @@ export default function OwnerDashboard() {
 
         {activeTab === 'billing' && (
           <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
               <h1 className="font-display text-3xl">Billing & Digital Invoices</h1>
-              <input
-                type="text"
-                placeholder="Search invoice # or customer..."
-                value={invoiceSearch}
-                onChange={(e) => setInvoiceSearch(e.target.value)}
-                className="px-4 py-2 rounded-full border border-ink/15 bg-white text-sm w-64"
-              />
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  placeholder="Search invoice # or customer..."
+                  value={invoiceSearch}
+                  onChange={(e) => setInvoiceSearch(e.target.value)}
+                  className="px-4 py-2 rounded-full border border-ink/15 bg-white text-sm w-56"
+                />
+                <select
+                  value={invoicePayFilter}
+                  onChange={(e) => setInvoicePayFilter(e.target.value)}
+                  className="px-4 py-2 rounded-full border border-ink/15 bg-white text-sm"
+                >
+                  <option value="all">All Payment Status</option>
+                  <option value="pending">Pending</option>
+                  <option value="paid">Paid</option>
+                  <option value="failed">Failed</option>
+                  <option value="refunded">Refunded</option>
+                </select>
+                <select
+                  value={invoiceTypeFilter}
+                  onChange={(e) => setInvoiceTypeFilter(e.target.value)}
+                  className="px-4 py-2 rounded-full border border-ink/15 bg-white text-sm"
+                >
+                  <option value="all">All Order Types</option>
+                  <option value="dine_in">Dine-In</option>
+                  <option value="delivery">Delivery</option>
+                  <option value="takeaway">Takeaway</option>
+                </select>
+              </div>
             </div>
-            <div className="space-y-4">
+
+            {/* Daily / Weekly / Monthly Billing Summaries */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 print:hidden">
+              {[
+                {
+                  label: "Today's Billed (Paid)",
+                  value: invoices
+                    .filter((i) => i.paymentStatus === 'paid' && toISTDateString(i.createdAt) === todayIST)
+                    .reduce((s, i) => s + Number(i.totalAmount || 0), 0),
+                },
+                {
+                  label: 'Last 7 Days (Paid)',
+                  value: invoices
+                    .filter((i) => i.paymentStatus === 'paid' && toISTDateString(i.createdAt) >= sevenDaysAgoIST)
+                    .reduce((s, i) => s + Number(i.totalAmount || 0), 0),
+                },
+                {
+                  label: 'This Month (Paid)',
+                  value: invoices
+                    .filter((i) => i.paymentStatus === 'paid' && toISTDateString(i.createdAt).startsWith(monthPrefixIST))
+                    .reduce((s, i) => s + Number(i.totalAmount || 0), 0),
+                },
+              ].map((s) => (
+                <div key={s.label} className="bg-white border border-ink/10 rounded-2xl p-5">
+                  <p className="font-mono text-xs uppercase text-muted">{s.label}</p>
+                  <p className="font-display text-2xl mt-1">₹{s.value}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-4 print:hidden">
               {invoices
                 .filter((inv) => {
                   const q = invoiceSearch.toLowerCase()
-                  if (!q) return true
-                  return (
+                  const matchQ =
+                    !q ||
                     (inv.invoiceNumber || '').toLowerCase().includes(q) ||
                     (inv.customerName || '').toLowerCase().includes(q)
-                  )
+                  const matchPay = invoicePayFilter === 'all' || (inv.paymentStatus || 'pending') === invoicePayFilter
+                  const matchType = invoiceTypeFilter === 'all' || inv.orderType === invoiceTypeFilter
+                  return matchQ && matchPay && matchType
                 })
                 .map((inv) => (
                   <div key={inv.id} className="bg-white border border-ink/10 rounded-2xl p-6 flex flex-wrap justify-between items-center gap-4">
                     <div>
                       <p className="font-mono text-xs text-gold-dark uppercase">
-                        {inv.invoiceNumber || `SE-${inv.id.slice(-6).toUpperCase()}`} • {inv.paymentMethod} • {inv.paymentStatus}
+                        {inv.invoiceNumber || `SE-${inv.id.slice(-6).toUpperCase()}`} • {inv.orderType || 'dine_in'} • {inv.paymentMethod} • {inv.paymentStatus}
                       </p>
-                      <h3 className="font-display text-lg">{inv.customerName || 'Guest'}</h3>
-                      <p className="text-sm text-muted">
+                      <h3 className="font-display text-lg">
+                        {inv.customerName || 'Guest'} {inv.customerPhone ? `(${inv.customerPhone})` : ''}
+                      </h3>
+                      <p className="text-xs text-muted">{formatISTDateTime(inv.createdAt)}</p>
+                      <p className="text-sm text-muted mt-1">
                         Subtotal: ₹{inv.subtotal} • Tax: ₹{inv.taxBreakdown?.gstAmount ?? 0} • Total: <strong>₹{inv.totalAmount}</strong>
                       </p>
                     </div>
-                    <button
-                      onClick={() => window.print()}
-                      className="flex items-center gap-2 px-4 py-2 rounded-full border border-ink/15 text-xs font-mono uppercase hover:bg-cream"
-                    >
-                      <Printer className="w-4 h-4" /> Print / PDF
-                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setSelectedInvoice(inv)}
+                        className="px-4 py-2 rounded-full bg-ink text-cream text-xs font-mono uppercase hover:bg-gold hover:text-ink"
+                      >
+                        View / Print
+                      </button>
+                    </div>
                   </div>
                 ))}
               {invoices.length === 0 && <p className="text-muted text-sm">No invoices generated yet.</p>}
             </div>
+
+            {/* Printable Invoice Modal */}
+            {selectedInvoice && (
+              <div className="fixed inset-0 bg-ink/50 z-50 flex items-center justify-center p-4 print:static print:bg-white print:p-0">
+                <div className="bg-white rounded-3xl max-w-lg w-full p-8 space-y-5 print:rounded-none print:max-w-full">
+                  <div className="flex justify-between items-start border-b border-ink/10 pb-4">
+                    <div>
+                      <p className="font-mono text-xs uppercase tracking-[0.25em] text-gold">Saffron & Ember</p>
+                      <h2 className="font-display text-2xl">Digital Invoice</h2>
+                      <p className="font-mono text-xs text-muted">{selectedInvoice.invoiceNumber}</p>
+                    </div>
+                    <span className="px-3 py-1 rounded-full bg-cream text-xs font-mono uppercase">
+                      {selectedInvoice.paymentStatus}
+                    </span>
+                  </div>
+                  <div className="text-xs text-muted space-y-1">
+                    <p><strong>Customer:</strong> {selectedInvoice.customerName || 'Guest'} ({selectedInvoice.customerPhone || '—'})</p>
+                    <p><strong>Date:</strong> {formatISTDateTime(selectedInvoice.createdAt)}</p>
+                    <p><strong>Order ID:</strong> {selectedInvoice.orderId}</p>
+                  </div>
+                  <div className="border-t border-b border-ink/10 py-3 space-y-1.5 text-sm">
+                    {(selectedInvoice.itemsSnapshot || []).map((item, idx) => (
+                      <div key={idx} className="flex justify-between">
+                        <span>{item.qty} × {item.name}</span>
+                        <span>₹{item.lineTotal || item.price * item.qty}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="space-y-1 text-sm">
+                    <div className="flex justify-between text-muted"><span>Subtotal</span><span>₹{selectedInvoice.subtotal}</span></div>
+                    <div className="flex justify-between text-muted"><span>GST (5%)</span><span>₹{selectedInvoice.taxBreakdown?.gstAmount ?? 0}</span></div>
+                    <div className="flex justify-between font-medium text-base pt-1"><span>Total</span><span>₹{selectedInvoice.totalAmount}</span></div>
+                  </div>
+                  <div className="flex gap-3 pt-2 print:hidden">
+                    <button
+                      onClick={() => window.print()}
+                      className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-full bg-ink text-cream text-xs font-mono uppercase hover:bg-gold hover:text-ink"
+                    >
+                      <Printer className="w-4 h-4" /> Print / Download PDF
+                    </button>
+                    <button
+                      onClick={() => setSelectedInvoice(null)}
+                      className="px-5 py-2.5 rounded-full border border-ink/15 text-xs font-mono uppercase"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
