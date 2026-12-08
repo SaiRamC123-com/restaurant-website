@@ -5,9 +5,10 @@ export default function Footer() {
     <footer className="bg-ink border-t border-cream/10">
       <div className="max-w-6xl mx-auto px-6 py-16 grid md:grid-cols-3 gap-10 text-cream">
         <div>
-          <h3 className="font-display text-2xl mb-3">Saffron &amp; Ember</h3>
-          <p className="text-sm text-cream/60 font-body flex items-center gap-2 mb-4">
-            <FiMapPin size={14} /> [Restaurant address here]
+          <h3 className="font-display text-2xl mb-3">Sharada Cafe</h3>
+          <p className="text-sm text-cream/60 font-body flex items-start gap-2 mb-4">
+            <FiMapPin size={14} className="shrink-0 mt-1" />
+            <span>1082, Vinaya Marga, Near Jain Temple, Siddhartha Layout, Mysore, Karnataka – 570011, India</span>
           </p>
           <a
             href="#"
@@ -26,15 +27,15 @@ export default function Footer() {
         <div>
           <p className="font-mono text-xs uppercase tracking-widest text-cream/50 mb-3">Contact</p>
           <p className="text-sm text-cream/70 font-body flex items-center gap-2 mb-1">
-            <FiMail size={14} /> hello@saffronember.com
+            <FiMail size={14} /> owner@saffronember.com
           </p>
           <p className="text-sm text-cream/70 font-body flex items-center gap-2">
-            <FiPhone size={14} /> [Phone here]
+            <FiPhone size={14} /> 8147575859
           </p>
         </div>
       </div>
       <div className="text-center text-xs text-cream/40 font-mono pb-8">
-        © {new Date().getFullYear()} Saffron &amp; Ember
+        © {new Date().getFullYear()} Sharada Cafe
       </div>
     </footer>
   )
