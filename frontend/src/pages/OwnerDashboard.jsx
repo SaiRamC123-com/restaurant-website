@@ -15,6 +15,7 @@ import { db, storage } from '../firebase'
 import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage'
 import { useAuth } from '../context/AuthContext'
 import { playNotificationSound } from '../utils/sound'
+import { speakOrderAlert } from '../utils/voice'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   ResponsiveContainer,
@@ -47,7 +48,6 @@ const NAV_ITEMS = [
   { id: 'orders', label: 'Live Orders', icon: ShoppingBag },
   { id: 'tables', label: 'Table Management', icon: UtensilsCrossed },
   { id: 'customers', label: 'Customers', icon: Users },
-  { id: 'billing', label: 'Billing', icon: Receipt },
   { id: 'menu', label: 'Menu Management', icon: BookOpen },
   { id: 'kitchen', label: 'Kitchen View', icon: ChefHat },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
@@ -96,6 +96,18 @@ export default function OwnerDashboard() {
   const [menuSearch, setMenuSearch] = useState('')
   const [menuFilter, setMenuFilter] = useState('active')
   const [uploadProgress, setUploadProgress] = useState(0)
+  const [zoneSettings, setZoneSettings] = useState({
+    latitude: '12.2935',
+    longitude: '76.68',
+    deliveryRadiusKm: '4',
+    extraKmRate: '10',
+    deliveryEnabled: true,
+  })
+  const [zoneSavedMsg, setZoneSavedMsg] = useState('')
+  const [liveAlert, setLiveAlert] = useState(null)
+  const [rejectingOrder, setRejectingOrder] = useState(null)
+  const [rejectionReason, setRejectionReason] = useState('Restaurant temporarily unavailable.')
+  const [customRejectionReason, setCustomRejectionReason] = useState('')
 
   const prevOrderCount = useRef(0)
 
@@ -104,7 +116,22 @@ export default function OwnerDashboard() {
       onSnapshot(query(collection(db, 'orders'), orderBy('createdAt', 'desc')), (snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
         if (list.length > prevOrderCount.current && prevOrderCount.current !== 0) {
+          const newest = list[0]
           playNotificationSound()
+          if (newest) {
+            const isDelivery = newest.orderType === 'delivery'
+            const msg = isDelivery
+              ? `New home delivery order received from ${newest.customerName || 'Guest'}.`
+              : `New dine-in order received${newest.tableNumber ? ` for Table ${newest.tableNumber}` : ''}.`
+            speakOrderAlert(msg)
+            setLiveAlert({
+              id: newest.id,
+              orderType: newest.orderType || 'dine_in',
+              tableNumber: newest.tableNumber,
+              customerName: newest.customerName || 'Guest',
+              totalAmount: newest.totalAmount || newest.subtotal || 0,
+            })
+          }
         }
         prevOrderCount.current = list.length
         setOrders(list)
@@ -123,6 +150,17 @@ export default function OwnerDashboard() {
       }),
       onSnapshot(collection(db, 'users'), (snap) => {
         setStaff(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+      }),
+      onSnapshot(doc(db, 'restaurants', 'saffron-ember'), (snap) => {
+        if (snap.exists()) {
+          const d = snap.data()
+          setZoneSettings({
+            latitude: String(d.latitude ?? 17.385044),
+            longitude: String(d.longitude ?? 78.486671),
+            deliveryRadiusKm: String(d.deliveryRadiusKm ?? 4),
+            deliveryEnabled: d.deliveryEnabled !== false,
+          })
+        }
       }),
     ]
     return () => unsubs.forEach((u) => u())
@@ -214,7 +252,7 @@ export default function OwnerDashboard() {
   const bestSellingItems = useMemo(() => {
     const counts = {}
     orders.forEach((o) => {
-      ;(o.items || []).forEach((i) => {
+      ; (o.items || []).forEach((i) => {
         counts[i.name] = (counts[i.name] || 0) + Number(i.qty || 1)
       })
     })
@@ -265,6 +303,23 @@ export default function OwnerDashboard() {
     )
   }
 
+  const confirmRejectOrder = async () => {
+    if (!rejectingOrder) return
+    const finalReason =
+      rejectionReason === 'Other'
+        ? customRejectionReason.trim() || 'Unable to fulfill order at this time.'
+        : rejectionReason
+    await updateDoc(doc(db, 'orders', rejectingOrder.id), {
+      orderStatus: 'rejected',
+      status: 'rejected',
+      rejectionReason: finalReason,
+      rejectedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+    setRejectingOrder(null)
+    setCustomRejectionReason('')
+  }
+
   const updateOrderStatus = async (id, nextStatus) => {
     await updateDoc(doc(db, 'orders', id), {
       orderStatus: nextStatus,
@@ -274,7 +329,7 @@ export default function OwnerDashboard() {
 
     if (nextStatus === 'completed') {
       const order = orders.find((o) => o.id === id)
-      if (order) {
+      if (order && (order.paymentStatus === 'paid' || order.paymentStatus === 'successful')) {
         const itemsSnapshot = (order.items || []).map((i) => ({
           id: i.id || '',
           name: i.name,
@@ -434,10 +489,10 @@ export default function OwnerDashboard() {
   return (
     <div className="min-h-screen bg-surface text-ink pt-20 flex flex-col md:flex-row">
       {/* Sidebar */}
-      <aside className="w-full md:w-64 bg-ink text-cream p-6 flex flex-col justify-between shrink-0">
+      <aside className="w-full md:w-64 bg-ink text-cream p-6 flex flex-col justify-between shrink-0 print:hidden">
         <div>
           <p className="font-mono text-xs uppercase tracking-[0.25em] text-gold mb-1">
-            Saffron & Ember
+            Sharada Cafe
           </p>
           <h2 className="font-display text-2xl mb-6">Owner Suite</h2>
           <nav className="space-y-1">
@@ -448,9 +503,8 @@ export default function OwnerDashboard() {
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-body transition-colors ${
-                    active ? 'bg-gold text-ink font-medium' : 'text-cream/80 hover:bg-cream/10'
-                  }`}
+                  className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-body transition-colors ${active ? 'bg-gold text-ink font-medium' : 'text-cream/80 hover:bg-cream/10'
+                    }`}
                 >
                   <Icon className="w-4 h-4" />
                   {item.label}
@@ -472,6 +526,43 @@ export default function OwnerDashboard() {
 
       {/* Main Content */}
       <main className="flex-1 p-6 md:p-10 overflow-y-auto">
+        {liveAlert && (
+          <div
+            className={`mb-6 rounded-2xl p-4 border flex flex-wrap items-center justify-between gap-3 ${
+              liveAlert.orderType === 'delivery'
+                ? 'bg-purple-50 border-purple-200 text-purple-950'
+                : 'bg-amber-50 border-amber-200 text-amber-950'
+            }`}
+          >
+            <div>
+              <p className="font-mono text-xs uppercase tracking-wider font-semibold">
+                {liveAlert.orderType === 'delivery'
+                  ? 'New Home Delivery Order Received'
+                  : `New Dine-In Order Received${liveAlert.tableNumber ? ` • Table ${liveAlert.tableNumber}` : ''}`}
+              </p>
+              <p className="text-sm mt-0.5">
+                {liveAlert.customerName} • ₹{liveAlert.totalAmount}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  setActiveTab('orders')
+                  setLiveAlert(null)
+                }}
+                className="px-4 py-1.5 rounded-full bg-ink text-cream text-xs font-mono uppercase"
+              >
+                View Order
+              </button>
+              <button
+                onClick={() => setLiveAlert(null)}
+                className="px-3 py-1.5 rounded-full border border-ink/15 text-xs font-mono uppercase"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
         {activeTab === 'overview' && (
           <div className="space-y-8">
             <h1 className="font-display text-3xl">Dashboard Overview</h1>
@@ -525,7 +616,7 @@ export default function OwnerDashboard() {
         )}
 
         {activeTab === 'orders' && (
-          <div className="space-y-6">
+          <div className="space-y-6 print:hidden">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <h1 className="font-display text-3xl">Live Orders</h1>
               <div className="flex flex-wrap gap-3">
@@ -611,17 +702,66 @@ export default function OwnerDashboard() {
                   <div key={order.id} className="bg-white border border-ink/10 rounded-2xl p-6 space-y-4">
                     <div className="flex justify-between items-start">
                       <div>
-                        <p className="font-mono text-xs text-gold-dark uppercase">
-                          #{order.id.slice(-6).toUpperCase()} • {order.orderType || 'dine_in'}
-                          {order.tableNumber ? ` • Table ${order.tableNumber}` : ''}
-                        </p>
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="font-mono text-xs text-muted">
+                            #{order.id.slice(-6).toUpperCase()}
+                          </span>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono uppercase ${
+                              order.orderType === 'delivery'
+                                ? 'bg-purple-100 text-purple-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {order.orderType === 'delivery'
+                              ? 'Home Delivery'
+                              : `Dine-In${order.tableNumber ? ` • Table ${order.tableNumber}` : ''}`}
+                          </span>
+                        </div>
                         <h3 className="font-display text-lg">{order.customerName || 'Guest'}</h3>
                         <p className="text-xs text-muted">
                           {order.customerPhone || order.phone} • {formatISTDateTime(order.createdAt || order.orderedAt)}
                         </p>
+                        {order.orderType === 'delivery' && order.address && (
+                          <div className="text-xs text-ink/80 mt-1 space-y-1">
+                            <p><strong>Address:</strong> {order.address}</p>
+                            {order.deliveryLat && order.deliveryLng ? (
+                              (() => {
+                                const toRad = (v) => (v * Math.PI) / 180
+                                const R = 6371
+                                const dLat = toRad(Number(order.deliveryLat) - Number(zoneSettings.latitude))
+                                const dLon = toRad(Number(order.deliveryLng) - Number(zoneSettings.longitude))
+                                const a =
+                                  Math.sin(dLat / 2) ** 2 +
+                                  Math.cos(toRad(Number(zoneSettings.latitude))) *
+                                    Math.cos(toRad(Number(order.deliveryLat))) *
+                                    Math.sin(dLon / 2) ** 2
+                                const distKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+                                const inZone = distKm <= Number(zoneSettings.deliveryRadiusKm)
+                                return (
+                                  <p className="flex flex-wrap items-center gap-2">
+                                    <span className={inZone ? 'text-emerald-700 font-mono' : 'text-rose-700 font-mono'}>
+                                      {distKm.toFixed(2)} km • {inZone ? 'Inside Zone' : 'Outside Zone'}
+                                    </span>
+                                    <a
+                                      href={`https://www.google.com/maps/dir/?api=1&origin=${zoneSettings.latitude},${zoneSettings.longitude}&destination=${order.deliveryLat},${order.deliveryLng}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="text-gold-dark underline font-mono"
+                                    >
+                                      Open in Maps
+                                    </a>
+                                  </p>
+                                )
+                              })()
+                            ) : (
+                              <p className="text-muted font-mono">Distance unavailable</p>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <span className="px-3 py-1 rounded-full bg-cream text-xs font-mono uppercase">
-                        {status}
+                      <span className={`px-3 py-1 rounded-full text-xs font-mono uppercase ${status === 'new' ? 'bg-amber-200 text-amber-950 font-semibold' : 'bg-cream'}`}>
+                        {status === 'new' ? 'NEW ORDER – ACTION REQUIRED' : status}
                       </span>
                     </div>
 
@@ -634,10 +774,48 @@ export default function OwnerDashboard() {
                           <span>₹{item.lineTotal || item.price * item.qty}</span>
                         </div>
                       ))}
+                      {(order.paymentStatus === 'paid' || order.paymentStatus === 'successful') && (
+                        <button
+                          onClick={() => {
+                            const existing = invoices.find((i) => i.orderId === order.id || i.id === order.id)
+                            if (existing) {
+                              setSelectedInvoice(existing)
+                            } else {
+                              const itemsSnapshot = (order.items || []).map((i) => ({
+                                id: i.id || '',
+                                name: i.name,
+                                price: Number(i.price || 0),
+                                qty: Number(i.qty || 1),
+                                lineTotal: Number(i.lineTotal || Number(i.price || 0) * Number(i.qty || 1)),
+                              }))
+                              const sub = Number(order.subtotal || itemsSnapshot.reduce((s, i) => s + i.lineTotal, 0))
+                              const gst = Number(order.tax ?? Math.round(sub * 0.05 * 100) / 100)
+                              setSelectedInvoice({
+                                invoiceNumber: order.invoiceNumber || `SE-${new Date().getFullYear()}-${order.id.slice(-6).toUpperCase()}`,
+                                orderId: order.id,
+                                customerName: order.customerName || 'Guest',
+                                customerPhone: order.customerPhone || order.phone || '',
+                                itemsSnapshot,
+                                subtotal: sub,
+                                taxBreakdown: { gstAmount: gst },
+                                totalAmount: Number(order.totalAmount || sub + gst),
+                                paymentStatus: order.paymentStatus || 'paid',
+                                createdAt: order.createdAt || order.orderedAt,
+                              })
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-full text-xs font-mono uppercase bg-gold text-ink hover:bg-gold-dark flex items-center gap-1"
+                        >
+                          <Receipt className="w-3.5 h-3.5" /> Digital Bill
+                        </button>
+                      )}
                     </div>
 
                     <div className="flex justify-between items-center text-sm font-medium">
-                      <span>Total ({order.paymentMethod || 'cash_on_delivery'} • {order.paymentStatus || 'pending'})</span>
+                      <span>
+                        Total ({order.paymentMethod || 'cash_on_delivery'} • {order.paymentStatus || 'pending'})
+                        {order.orderType === 'delivery' && ` • Delivery: ₹${order.deliveryCharge || 0}`}
+                      </span>
                       <span>₹{order.totalAmount || order.subtotal}</span>
                     </div>
 
@@ -650,20 +828,77 @@ export default function OwnerDashboard() {
                       </button>
                     )}
 
+                    {status === 'new' ? (
+                      <div className="grid grid-cols-2 gap-3">
+                        <button
+                          onClick={() => updateOrderStatus(order.id, 'accepted')}
+                          className="py-2.5 rounded-full bg-emerald-700 text-white text-xs font-mono uppercase hover:bg-emerald-800"
+                        >
+                          Accept Order
+                        </button>
+                        <button
+                          onClick={() => setRejectingOrder(order)}
+                          className="py-2.5 rounded-full bg-rose-700 text-white text-xs font-mono uppercase hover:bg-rose-800"
+                        >
+                          Reject Order
+                        </button>
+                      </div>
+                    ) : null}
+
                     <div className="flex flex-wrap gap-2">
                       {['accepted', 'preparing', 'ready', 'served', 'completed', 'rejected'].map((st) => (
                         <button
                           key={st}
-                          onClick={() => updateOrderStatus(order.id, st)}
-                          className={`px-3 py-1.5 rounded-full text-xs font-mono uppercase border ${
-                            status === st
+                          onClick={() => {
+                            if (st === 'rejected') {
+                              setRejectingOrder(order)
+                            } else {
+                              updateOrderStatus(order.id, st)
+                            }
+                          }}
+                          className={`px-3 py-1.5 rounded-full text-xs font-mono uppercase border ${status === st
                               ? 'bg-ink text-cream border-ink'
                               : 'border-ink/15 hover:bg-cream'
-                          }`}
+                            }`}
                         >
                           {st}
                         </button>
                       ))}
+                      {(order.paymentStatus === 'paid' || order.paymentStatus === 'successful') && (
+                        <button
+                          onClick={() => {
+                            const existing = invoices.find((i) => i.orderId === order.id || i.id === order.id)
+                            if (existing) {
+                              setSelectedInvoice(existing)
+                            } else {
+                              const itemsSnapshot = (order.items || []).map((i) => ({
+                                id: i.id || '',
+                                name: i.name,
+                                price: Number(i.price || 0),
+                                qty: Number(i.qty || 1),
+                                lineTotal: Number(i.lineTotal || Number(i.price || 0) * Number(i.qty || 1)),
+                              }))
+                              const sub = Number(order.subtotal || itemsSnapshot.reduce((s, i) => s + i.lineTotal, 0))
+                              const gst = Number(order.tax ?? Math.round(sub * 0.05 * 100) / 100)
+                              setSelectedInvoice({
+                                invoiceNumber: order.invoiceNumber || `SE-${new Date().getFullYear()}-${order.id.slice(-6).toUpperCase()}`,
+                                orderId: order.id,
+                                customerName: order.customerName || 'Guest',
+                                customerPhone: order.customerPhone || order.phone || '',
+                                itemsSnapshot,
+                                subtotal: sub,
+                                taxBreakdown: { gstAmount: gst },
+                                totalAmount: Number(order.totalAmount || sub + gst),
+                                paymentStatus: order.paymentStatus || 'paid',
+                                createdAt: order.createdAt || order.orderedAt,
+                              })
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-full text-xs font-mono uppercase bg-gold text-ink hover:bg-gold-dark flex items-center gap-1"
+                        >
+                          <Receipt className="w-3.5 h-3.5" /> Digital Bill
+                        </button>
+                      )}
                     </div>
                   </div>
                 )
@@ -846,6 +1081,8 @@ export default function OwnerDashboard() {
             <div className="space-y-4 print:hidden">
               {invoices
                 .filter((inv) => {
+                  const isPaid = inv.paymentStatus === 'paid' || inv.paymentStatus === 'successful'
+                  if (!isPaid) return false
                   const q = invoiceSearch.toLowerCase()
                   const matchQ =
                     !q ||
@@ -881,6 +1118,74 @@ export default function OwnerDashboard() {
                 ))}
               {invoices.length === 0 && <p className="text-muted text-sm">No invoices generated yet.</p>}
             </div>
+
+            {/* Order Rejection Modal */}
+            {rejectingOrder && (
+              <div className="fixed inset-0 bg-ink/50 z-50 flex items-center justify-center p-4 print:hidden">
+                <div className="bg-white rounded-3xl max-w-md w-full p-8 space-y-5">
+                  <div>
+                    <p className="font-mono text-xs uppercase tracking-widest text-rose-700 mb-1">
+                      Confirm Rejection
+                    </p>
+                    <h2 className="font-display text-2xl text-ink">
+                      Reject Order #{rejectingOrder.id.slice(-6).toUpperCase()}?
+                    </h2>
+                    <p className="text-xs text-muted mt-1">
+                      {rejectingOrder.customerName || 'Guest'} •{' '}
+                      {rejectingOrder.orderType === 'delivery' ? 'Home Delivery' : 'Dine-In'}
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-xs font-mono uppercase text-muted">
+                      Select Rejection Reason
+                    </label>
+                    {[
+                      'Restaurant temporarily unavailable.',
+                      'Kitchen operational issue.',
+                      'Ingredients unavailable.',
+                      'Too many orders.',
+                      'Technical issue.',
+                      'Other',
+                    ].map((r) => (
+                      <label key={r} className="flex items-center gap-2 text-sm cursor-pointer">
+                        <input
+                          type="radio"
+                          name="rejectionReason"
+                          checked={rejectionReason === r}
+                          onChange={() => setRejectionReason(r)}
+                        />
+                        <span>{r}</span>
+                      </label>
+                    ))}
+                    {rejectionReason === 'Other' && (
+                      <input
+                        type="text"
+                        placeholder="Enter custom reason..."
+                        value={customRejectionReason}
+                        onChange={(e) => setCustomRejectionReason(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-ink/15 text-sm mt-2"
+                      />
+                    )}
+                  </div>
+
+                  <div className="flex gap-3 pt-2">
+                    <button
+                      onClick={confirmRejectOrder}
+                      className="flex-1 py-2.5 rounded-full bg-rose-700 text-white text-xs font-mono uppercase hover:bg-rose-800"
+                    >
+                      Confirm Rejection
+                    </button>
+                    <button
+                      onClick={() => setRejectingOrder(null)}
+                      className="px-5 py-2.5 rounded-full border border-ink/15 text-xs font-mono uppercase"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Printable Invoice Modal */}
             {selectedInvoice && (
@@ -1102,9 +1407,8 @@ export default function OwnerDashboard() {
                         </button>
                         <button
                           onClick={() => toggleMenuAvailability(item)}
-                          className={`px-3 py-1 rounded-full text-xs font-mono ${
-                            avail ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                          }`}
+                          className={`px-3 py-1 rounded-full text-xs font-mono ${avail ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                            }`}
                         >
                           {avail ? 'Available' : 'Sold Out'}
                         </button>
@@ -1130,22 +1434,120 @@ export default function OwnerDashboard() {
           </div>
         )}
 
-        {activeTab === 'analytics' && (
-          <div className="space-y-6">
-            <h1 className="font-display text-3xl">Analytics (Verified Transactions)</h1>
-            <div className="bg-white border border-ink/10 rounded-2xl p-6 h-80">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={revenueChartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e0d5" />
-                  <XAxis dataKey="name" />
-                  <YAxis />
-                  <Tooltip />
-                  <Bar dataKey="revenue" fill="#1a1815" radius={[8, 8, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+        {activeTab === 'analytics' && (() => {
+          const paidGenuine = genuineOrders.filter(
+            (o) =>
+              (o.paymentStatus === 'paid' || o.paymentStatus === 'successful') &&
+              o.orderStatus !== 'cancelled' &&
+              o.orderStatus !== 'rejected'
+          )
+
+          const dailyMap = {}
+          for (let i = 6; i >= 0; i--) {
+            const d = new Date()
+            d.setDate(d.getDate() - i)
+            const key = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d)
+            dailyMap[key] = { name: key.slice(5), revenue: 0 }
+          }
+          paidGenuine.forEach((o) => {
+            const k = toISTDateString(o.createdAt || o.orderedAt)
+            if (dailyMap[k]) dailyMap[k].revenue += Number(o.totalAmount || o.subtotal || 0)
+          })
+          const dailySeries = Object.values(dailyMap)
+
+          const weeklySeries = [3, 2, 1, 0].map((w) => {
+            const end = new Date()
+            end.setDate(end.getDate() - w * 7)
+            const start = new Date()
+            start.setDate(start.getDate() - (w * 7 + 6))
+            const startStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(start)
+            const endStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(end)
+            const rev = paidGenuine
+              .filter((o) => {
+                const k = toISTDateString(o.createdAt || o.orderedAt)
+                return k >= startStr && k <= endStr
+              })
+              .reduce((s, o) => s + Number(o.totalAmount || o.subtotal || 0), 0)
+            return { name: w === 0 ? 'This Week' : `${w}w ago`, revenue: rev }
+          })
+
+          const monthlyMap = {}
+          for (let m = 5; m >= 0; m--) {
+            const d = new Date()
+            d.setMonth(d.getMonth() - m)
+            const key = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d).slice(0, 7)
+            monthlyMap[key] = { name: key, revenue: 0 }
+          }
+          paidGenuine.forEach((o) => {
+            const k = toISTDateString(o.createdAt || o.orderedAt).slice(0, 7)
+            if (monthlyMap[k]) monthlyMap[k].revenue += Number(o.totalAmount || o.subtotal || 0)
+          })
+          const monthlySeries = Object.values(monthlyMap)
+
+          const todayRev = dailySeries[dailySeries.length - 1]?.revenue || 0
+          const weekRev = weeklySeries[weeklySeries.length - 1]?.revenue || 0
+          const monthRev = monthlySeries[monthlySeries.length - 1]?.revenue || 0
+
+          return (
+            <div className="space-y-6">
+              <h1 className="font-display text-3xl">Revenue Analytics (Verified Paid)</h1>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {[
+                  { label: "Today's Revenue", value: `₹${todayRev}` },
+                  { label: "This Week's Revenue", value: `₹${weekRev}` },
+                  { label: "This Month's Revenue", value: `₹${monthRev}` },
+                ].map((c) => (
+                  <div key={c.label} className="bg-white border border-ink/10 rounded-2xl p-5">
+                    <p className="font-mono text-xs uppercase text-muted">{c.label}</p>
+                    <p className="font-display text-2xl mt-1">{c.value}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="bg-white border border-ink/10 rounded-2xl p-6 h-72">
+                  <h2 className="font-display text-lg mb-3">Everyday Revenue (7 Days)</h2>
+                  <ResponsiveContainer width="100%" height="85%">
+                    <BarChart data={dailySeries}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e5e0d5" />
+                      <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Bar dataKey="revenue" fill="#c9a86a" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div className="bg-white border border-ink/10 rounded-2xl p-6 h-72">
+                  <h2 className="font-display text-lg mb-3">Weekly Revenue (4 Weeks)</h2>
+                  <ResponsiveContainer width="100%" height="85%">
+                    <BarChart data={weeklySeries}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e5e0d5" />
+                      <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Bar dataKey="revenue" fill="#1a1815" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div className="bg-white border border-ink/10 rounded-2xl p-6 h-72">
+                  <h2 className="font-display text-lg mb-3">Monthly Revenue (6 Months)</h2>
+                  <ResponsiveContainer width="100%" height="85%">
+                    <BarChart data={monthlySeries}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e5e0d5" />
+                      <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Bar dataKey="revenue" fill="#a3854f" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          )
+        })()}
 
         {activeTab === 'staff' && (
           <div className="space-y-6">
@@ -1184,15 +1586,222 @@ export default function OwnerDashboard() {
         )}
 
         {activeTab === 'settings' && (
-          <div className="space-y-4">
-            <h1 className="font-display text-3xl">Restaurant Settings</h1>
-            <div className="bg-white border border-ink/10 rounded-2xl p-6 max-w-xl space-y-3 text-sm">
-              <p><strong>Restaurant ID:</strong> saffron-ember</p>
+          <div className="space-y-6">
+            <h1 className="font-display text-3xl">Restaurant & Delivery Zone Settings</h1>
+            <div className="bg-white border border-ink/10 rounded-2xl p-6 max-w-xl space-y-4 text-sm">
+              <p><strong>Restaurant Name:</strong> Sharada Cafe</p>
+              <p><strong>Address:</strong> 1082, Vinaya Marga, Near Jain Temple, Siddhartha Layout, Mysore, Karnataka – 570011, India.</p>
               <p><strong>Tax Rate:</strong> 5% GST</p>
-              <p><strong>Payment Gateways:</strong> Cash, UPI, Online (Razorpay-ready)</p>
+              <p><strong>Payment Gateways:</strong> Cash on Delivery, UPI QR, Online (Razorpay-ready)</p>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault()
+                  await setDoc(
+                    doc(db, 'restaurants', 'saffron-ember'),
+                    {
+                      latitude: Number(zoneSettings.latitude),
+                      longitude: Number(zoneSettings.longitude),
+                      deliveryRadiusKm: Number(zoneSettings.deliveryRadiusKm),
+                      freeDeliveryRadiusKm: Number(zoneSettings.deliveryRadiusKm),
+                      extraKmRate: Number(zoneSettings.extraKmRate || 10),
+                      deliveryEnabled: Boolean(zoneSettings.deliveryEnabled),
+                      updatedAt: serverTimestamp(),
+                    },
+                    { merge: true }
+                  )
+                  setZoneSavedMsg('Delivery zone settings saved!')
+                  setTimeout(() => setZoneSavedMsg(''), 3000)
+                }}
+                className="border-t border-ink/10 pt-4 space-y-3"
+              >
+                <h2 className="font-display text-lg">Delivery Zone Settings</h2>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-mono text-muted mb-1">Restaurant Latitude</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={zoneSettings.latitude}
+                      onChange={(e) => setZoneSettings({ ...zoneSettings, latitude: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-ink/15"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-mono text-muted mb-1">Restaurant Longitude</label>
+                    <input
+                      type="number"
+                      step="any"
+                      value={zoneSettings.longitude}
+                      onChange={(e) => setZoneSettings({ ...zoneSettings, longitude: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-ink/15"
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-mono text-muted mb-1">Free Delivery Radius (km)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="1"
+                      max="20"
+                      value={zoneSettings.deliveryRadiusKm}
+                      onChange={(e) => setZoneSettings({ ...zoneSettings, deliveryRadiusKm: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-ink/15"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-mono text-muted mb-1">Extra Charge / km (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={zoneSettings.extraKmRate}
+                      onChange={(e) => setZoneSettings({ ...zoneSettings, extraKmRate: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-ink/15"
+                      required
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={zoneSettings.deliveryEnabled}
+                    onChange={(e) => setZoneSettings({ ...zoneSettings, deliveryEnabled: e.target.checked })}
+                  />
+                  Enable Home Delivery
+                </label>
+                <button
+                  type="submit"
+                  className="bg-ink text-cream px-5 py-2.5 rounded-full text-xs font-mono uppercase hover:bg-gold hover:text-ink"
+                >
+                  Save Delivery Zone
+                </button>
+                {zoneSavedMsg && <p className="text-xs text-emerald-700 font-mono">{zoneSavedMsg}</p>}
+              </form>
             </div>
           </div>
         )}
+            {/* Order Rejection Modal */}
+            {rejectingOrder && (
+              <div className="fixed inset-0 bg-ink/50 z-50 flex items-center justify-center p-4 print:hidden">
+                <div className="bg-white rounded-3xl max-w-md w-full p-8 space-y-5">
+                  <div>
+                    <p className="font-mono text-xs uppercase tracking-widest text-rose-700 mb-1">
+                      Confirm Rejection
+                    </p>
+                    <h2 className="font-display text-2xl text-ink">
+                      Reject Order #{rejectingOrder.id.slice(-6).toUpperCase()}?
+                    </h2>
+                    <p className="text-xs text-muted mt-1">
+                      {rejectingOrder.customerName || 'Guest'} •{' '}
+                      {rejectingOrder.orderType === 'delivery' ? 'Home Delivery' : 'Dine-In'}
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-xs font-mono uppercase text-muted">
+                      Select Rejection Reason
+                    </label>
+                    {[
+                      'Restaurant temporarily unavailable.',
+                      'Kitchen operational issue.',
+                      'Ingredients unavailable.',
+                      'Too many orders.',
+                      'Technical issue.',
+                      'Other',
+                    ].map((r) => (
+                      <label key={r} className="flex items-center gap-2 text-sm cursor-pointer">
+                        <input
+                          type="radio"
+                          name="rejectionReason"
+                          checked={rejectionReason === r}
+                          onChange={() => setRejectionReason(r)}
+                        />
+                        <span>{r}</span>
+                      </label>
+                    ))}
+                    {rejectionReason === 'Other' && (
+                      <input
+                        type="text"
+                        placeholder="Enter custom reason..."
+                        value={customRejectionReason}
+                        onChange={(e) => setCustomRejectionReason(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-ink/15 text-sm mt-2"
+                      />
+                    )}
+                  </div>
+
+                  <div className="flex gap-3 pt-2">
+                    <button
+                      onClick={confirmRejectOrder}
+                      className="flex-1 py-2.5 rounded-full bg-rose-700 text-white text-xs font-mono uppercase hover:bg-rose-800"
+                    >
+                      Confirm Rejection
+                    </button>
+                    <button
+                      onClick={() => setRejectingOrder(null)}
+                      className="px-5 py-2.5 rounded-full border border-ink/15 text-xs font-mono uppercase"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Printable Invoice Modal */}
+            {selectedInvoice && (
+              <div className="fixed inset-0 bg-ink/50 z-50 flex items-center justify-center p-4 print:static print:bg-white print:p-0">
+                <div className="bg-white rounded-3xl max-w-lg w-full p-8 space-y-5 print:rounded-none print:max-w-full">
+                  <div className="flex justify-between items-start border-b border-ink/10 pb-4">
+                    <div>
+                      <p className="font-mono text-xs uppercase tracking-[0.25em] text-gold">Sharada Cafe</p>
+                      <h2 className="font-display text-2xl">Digital Invoice</h2>
+                      <p className="font-mono text-xs text-muted">{selectedInvoice.invoiceNumber}</p>
+                    </div>
+                    <span className="px-3 py-1 rounded-full bg-cream text-xs font-mono uppercase">
+                      {selectedInvoice.paymentStatus}
+                    </span>
+                  </div>
+                  <div className="text-xs text-muted space-y-1">
+                    <p><strong>Customer:</strong> {selectedInvoice.customerName || 'Guest'} ({selectedInvoice.customerPhone || '—'})</p>
+                    <p><strong>Date:</strong> {formatISTDateTime(selectedInvoice.createdAt)}</p>
+                    <p><strong>Order ID:</strong> {selectedInvoice.orderId}</p>
+                  </div>
+                  <div className="border-t border-b border-ink/10 py-3 space-y-1.5 text-sm">
+                    {(selectedInvoice.itemsSnapshot || []).map((item, idx) => (
+                      <div key={idx} className="flex justify-between">
+                        <span>{item.qty} × {item.name}</span>
+                        <span>₹{item.lineTotal || item.price * item.qty}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="space-y-1 text-sm">
+                    <div className="flex justify-between text-muted"><span>Subtotal</span><span>₹{selectedInvoice.subtotal}</span></div>
+                    <div className="flex justify-between text-muted"><span>GST (5%)</span><span>₹{selectedInvoice.taxBreakdown?.gstAmount ?? 0}</span></div>
+                    <div className="flex justify-between font-medium text-base pt-1"><span>Total</span><span>₹{selectedInvoice.totalAmount}</span></div>
+                  </div>
+                  <div className="flex gap-3 pt-2 print:hidden">
+                    <button
+                      onClick={() => window.print()}
+                      className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-full bg-ink text-cream text-xs font-mono uppercase hover:bg-gold hover:text-ink"
+                    >
+                      <Printer className="w-4 h-4" /> Print / Download PDF
+                    </button>
+                    <button
+                      onClick={() => setSelectedInvoice(null)}
+                      className="px-5 py-2.5 rounded-full border border-ink/15 text-xs font-mono uppercase"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
       </main>
     </div>
   )

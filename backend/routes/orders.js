@@ -6,6 +6,17 @@ const { verifyToken, requireRole, optionalAuth } = require('../middleware/auth')
 const DEFAULT_RESTAURANT_ID = 'saffron-ember'
 const TAX_RATE = 0.05
 
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const toRad = (v) => (v * Math.PI) / 180
+  const R = 6371
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
+
 // Create a new order (customer dine-in or online)
 router.post('/', optionalAuth, async (req, res) => {
   try {
@@ -16,14 +27,47 @@ router.post('/', optionalAuth, async (req, res) => {
       customerPhone,
       email,
       address,
-      orderType = 'dine_in',
+      deliveryLat,
+      deliveryLng,
+      orderType = 'delivery',
       tableId = null,
       tableNumber = null,
       sessionId = null,
-      paymentMethod = 'cash',
+      paymentMethod = 'cash_on_delivery',
       discount = 0,
       restaurantId = DEFAULT_RESTAURANT_ID,
     } = req.body
+
+    if (orderType === 'takeaway' || orderType === 'pickup') {
+      return res.status(400).json({ error: 'Takeaway and pickup are not available. Home delivery only.' })
+    }
+
+    let deliveryDistanceKm = 0
+    let freeDeliveryRadiusKm = 4
+    let additionalDistanceKm = 0
+    let deliveryCharge = 0
+
+    if (orderType === 'delivery') {
+      const restSnap = await db.collection('restaurants').doc(restaurantId).get()
+      const rest = restSnap.exists ? restSnap.data() : {}
+      const deliveryEnabled = rest.deliveryEnabled !== false
+      const restLat = Number(rest.latitude ?? 12.2935)
+      const restLng = Number(rest.longitude ?? 76.68)
+      freeDeliveryRadiusKm = Number(rest.freeDeliveryRadiusKm ?? rest.deliveryRadiusKm ?? 4)
+      const extraKmRate = Number(rest.extraKmRate ?? 10)
+
+      if (!deliveryEnabled) {
+        return res.status(403).json({ error: 'Home delivery is currently disabled.' })
+      }
+      const lat = Number(deliveryLat)
+      const lng = Number(deliveryLng)
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+        return res.status(400).json({ error: 'Valid delivery coordinates are required to verify delivery zone.' })
+      }
+      deliveryDistanceKm = Math.round(haversineKm(restLat, restLng, lat, lng) * 100) / 100
+      additionalDistanceKm = Math.max(0, Math.ceil(deliveryDistanceKm - freeDeliveryRadiusKm))
+      deliveryCharge = additionalDistanceKm * extraKmRate
+    }
 
     if (!items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'Order must contain at least one item' })
@@ -66,7 +110,7 @@ router.post('/', optionalAuth, async (req, res) => {
 
     const tax = Math.round(subtotal * TAX_RATE * 100) / 100
     const safeDiscount = Math.max(0, Number(discount) || 0)
-    const totalAmount = Math.max(0, Math.round((subtotal + tax - safeDiscount) * 100) / 100)
+    const totalAmount = Math.max(0, Math.round((subtotal + tax + deliveryCharge - safeDiscount) * 100) / 100)
 
     // Upsert customer record if phone is provided
     let customerId = req.user?.uid || null
@@ -141,6 +185,8 @@ router.post('/', optionalAuth, async (req, res) => {
       phone: cleanPhone,
       email: email || '',
       address: address || '',
+      deliveryLat: deliveryLat ? Number(deliveryLat) : null,
+      deliveryLng: deliveryLng ? Number(deliveryLng) : null,
       orderType,
       tableId,
       tableNumber: tableNumber ? Number(tableNumber) : null,
@@ -148,6 +194,10 @@ router.post('/', optionalAuth, async (req, res) => {
       items: validatedItems,
       subtotal,
       tax,
+      deliveryDistanceKm,
+      freeDeliveryRadiusKm,
+      additionalDistanceKm,
+      deliveryCharge,
       discount: safeDiscount,
       totalAmount,
       orderStatus: 'new',
@@ -176,6 +226,7 @@ router.post('/', optionalAuth, async (req, res) => {
       itemsSnapshot: validatedItems,
       subtotal,
       discount: safeDiscount,
+      deliveryCharge,
       taxBreakdown: { gstRate: TAX_RATE, gstAmount: tax },
       totalAmount,
       currency: 'INR',

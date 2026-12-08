@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { doc, onSnapshot } from 'firebase/firestore'
 import { db } from '../firebase'
-import { CheckCircle2, Clock, ChefHat, Utensils, Printer, Download } from 'lucide-react'
+import { CheckCircle2, Clock, ChefHat, Utensils, Printer, Download, Volume2, VolumeX, Sparkles, XCircle } from 'lucide-react'
+import FlowerShower from '../components/FlowerShower'
+import { speakThankYou, stopSpeaking } from '../utils/voice'
 
 const STEPS = [
   { key: 'new', label: 'Order Placed', icon: Clock },
@@ -17,6 +19,8 @@ export default function OrderTracking() {
   const [order, setOrder] = useState(null)
   const [invoice, setInvoice] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [showShower, setShowShower] = useState(false)
+  const [muted, setMuted] = useState(false)
 
   useEffect(() => {
     if (!orderId) return
@@ -36,6 +40,22 @@ export default function OrderTracking() {
       unsubInvoice()
     }
   }, [orderId])
+
+  useEffect(() => {
+    if (!order || !orderId) return
+    const isConfirmed =
+      order.paymentMethod === 'cash_on_delivery' ||
+      order.paymentStatus === 'paid' ||
+      order.orderStatus === 'confirmed'
+
+    const key = `celebrated_${orderId}`
+    if (isConfirmed && !sessionStorage.getItem(key)) {
+      sessionStorage.setItem(key, '1')
+      setShowShower(true)
+      if (!muted) speakThankYou()
+    }
+    return () => stopSpeaking()
+  }, [order, orderId, muted])
 
   if (loading) {
     return (
@@ -57,6 +77,54 @@ export default function OrderTracking() {
   }
 
   const currentStatus = order.orderStatus || order.status || 'new'
+
+  if (currentStatus === 'rejected') {
+    return (
+      <div className="min-h-screen bg-surface py-24 px-6 flex items-center justify-center">
+        <div className="max-w-lg w-full bg-white border border-rose-200 rounded-3xl p-8 text-center space-y-5">
+          <div className="w-14 h-14 rounded-full bg-rose-50 text-rose-700 flex items-center justify-center mx-auto">
+            <XCircle className="w-8 h-8" />
+          </div>
+          <div>
+            <p className="font-mono text-xs uppercase tracking-[0.25em] text-rose-700 mb-2">
+              Order #{order.id.slice(-6).toUpperCase()} • {order.orderType === 'delivery' ? 'Home Delivery' : 'Dine-In'}
+            </p>
+            <h1 className="font-display text-3xl text-ink mb-2">
+              We&apos;re Sorry! Your order couldn&apos;t be accepted.
+            </h1>
+            <p className="text-sm text-muted">
+              Unfortunately, Sharada Cafe is unable to fulfill this order right now.
+            </p>
+          </div>
+
+          {order.rejectionReason && (
+            <div className="bg-rose-50/70 border border-rose-200 rounded-2xl p-4 text-sm text-rose-900">
+              <p className="font-mono text-[11px] uppercase tracking-wider text-rose-700 mb-1">
+                Reason from Restaurant
+              </p>
+              <p className="font-medium">{order.rejectionReason}</p>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <Link
+              to="/"
+              className="px-6 py-2.5 rounded-full bg-ink text-cream text-xs font-mono uppercase hover:bg-gold hover:text-ink transition-colors"
+            >
+              Explore Menu
+            </Link>
+            <Link
+              to="/#reserve"
+              className="px-6 py-2.5 rounded-full border border-ink/15 text-xs font-mono uppercase hover:bg-cream transition-colors"
+            >
+              Contact Restaurant
+            </Link>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   const activeIdx = Math.max(
     0,
     STEPS.findIndex((s) => s.key === (currentStatus === 'completed' ? 'served' : currentStatus))
@@ -72,7 +140,48 @@ export default function OrderTracking() {
 
   return (
     <div className="min-h-screen bg-surface py-24 px-6">
+      <FlowerShower active={showShower} />
       <div className="max-w-2xl mx-auto space-y-6">
+        {/* Premium Celebration Banner */}
+        <div className="bg-gradient-to-br from-cream via-white to-rose-50/60 border border-gold/30 rounded-3xl p-8 text-center print:hidden">
+          <div className="w-12 h-12 rounded-full bg-gold/20 text-purple-900 flex items-center justify-center mx-auto mb-4">
+            <Sparkles className="w-6 h-6 text-gold-dark" />
+          </div>
+          <p className="font-mono text-xs uppercase tracking-[0.25em] text-purple-800 mb-2">
+            THANK YOU FOR ORDERING!
+          </p>
+          <h1 className="font-display text-3xl text-purple-950 mb-1">
+            Your happiness is our recipe.
+          </h1>
+          <p className="text-sm text-muted mb-5">Your order has been confirmed.</p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              onClick={() => {
+                setMuted(false)
+                speakThankYou()
+              }}
+              className="flex items-center gap-2 px-4 py-2 rounded-full bg-ink text-cream text-xs font-mono uppercase hover:bg-gold hover:text-ink transition-colors"
+            >
+              <Volume2 className="w-4 h-4" /> Replay Voice
+            </button>
+            <button
+              onClick={() => {
+                setMuted((m) => !m)
+                stopSpeaking()
+              }}
+              className="flex items-center gap-2 px-4 py-2 rounded-full border border-ink/15 text-xs font-mono uppercase hover:bg-cream transition-colors"
+            >
+              <VolumeX className="w-4 h-4" /> {muted ? 'Muted' : 'Mute'}
+            </button>
+            <Link
+              to="/"
+              className="px-4 py-2 rounded-full border border-ink/15 text-xs font-mono uppercase hover:bg-cream transition-colors"
+            >
+              Back to Menu
+            </Link>
+          </div>
+        </div>
+
         {/* Live Status Card */}
         <div className="bg-white border border-ink/10 rounded-3xl p-8 print:hidden">
           <p className="font-mono text-xs uppercase tracking-[0.25em] text-gold mb-2">
@@ -112,7 +221,10 @@ export default function OrderTracking() {
           <div className="flex flex-wrap justify-between items-start gap-4 border-b border-ink/10 pb-6 mb-6">
             <div>
               <p className="font-mono text-xs uppercase tracking-[0.25em] text-gold mb-1">
-                Saffron & Ember
+                Sharada Cafe
+              </p>
+              <p className="text-[11px] text-muted mb-2">
+                1082, Vinaya Marga, Near Jain Temple, Siddhartha Layout, Mysore, Karnataka – 570011, India.
               </p>
               <h2 className="font-display text-2xl text-ink">Digital Invoice</h2>
               <p className="font-mono text-xs text-muted mt-1">
