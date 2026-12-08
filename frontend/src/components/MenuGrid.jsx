@@ -7,6 +7,13 @@ import CategoryTabs from './CategoryTabs.jsx'
 import MenuItemCard from './MenuItemCard.jsx'
 import ItemDetailModal from './ItemDetailModal.jsx'
 
+const normalizeCategory = (cat) => {
+  if (!cat) return 'starters'
+  const slug = String(cat).trim().toLowerCase().replace(/\s+/g, '-')
+  if (staticCategories.includes(slug)) return slug
+  return slug
+}
+
 export default function MenuGrid() {
   const [active, setActive] = useState(staticCategories[0])
   const [selectedItem, setSelectedItem] = useState(null)
@@ -20,6 +27,7 @@ export default function MenuGrid() {
           return {
             id: d.id,
             ...data,
+            category: normalizeCategory(data.categoryId || data.category),
             image: data.imageUrl || data.image || '/images/paneer-tikka.jpg',
             desc: data.description || data.desc || '',
             isVeg: data.isVegetarian ?? data.isVeg ?? data.veg ?? true,
@@ -38,6 +46,14 @@ export default function MenuGrid() {
     return Array.from(byId.values())
   }, [firestoreItems])
 
+  const dynamicCategories = useMemo(() => {
+    const set = new Set(staticCategories)
+    firestoreItems.forEach((f) => {
+      if (f.category) set.add(f.category)
+    })
+    return Array.from(set)
+  }, [firestoreItems])
+
   const filteredItems = mergedMenu.filter((item) => item.category === active)
 
   return (
@@ -48,7 +64,7 @@ export default function MenuGrid() {
       </div>
 
       <div className="mb-10">
-        <CategoryTabs active={active} setActive={setActive} />
+        <CategoryTabs active={active} setActive={setActive} categories={dynamicCategories} />
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4 md:gap-6">

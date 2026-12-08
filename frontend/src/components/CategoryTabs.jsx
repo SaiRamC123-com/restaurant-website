@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { categories } from '../data/menu.js'
+import { categories as staticCategories } from '../data/menu.js'
 
 const labels = {
   starters: 'Starters',
@@ -9,7 +9,7 @@ const labels = {
   desserts: 'Desserts',
 }
 
-export default function CategoryTabs({ active, setActive }) {
+export default function CategoryTabs({ active, setActive, categories = staticCategories }) {
   return (
     <div className="flex gap-2 overflow-x-auto scrollbar-none pb-2 px-6 md:px-0 md:justify-center">
       {categories.map((cat) => {

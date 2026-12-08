@@ -45,6 +45,9 @@ router.post('/', optionalAuth, async (req, res) => {
         const menuSnap = await db.collection('menuItems').doc(String(item.id)).get()
         if (menuSnap.exists) {
           const menuData = menuSnap.data()
+          if (menuData.isArchived === true || menuData.isAvailable === false || menuData.available === false) {
+            return res.status(400).json({ error: `${menuData.name || itemName} is currently unavailable` })
+          }
           unitPrice = Number(menuData.price || unitPrice)
           itemName = menuData.name || itemName
         }

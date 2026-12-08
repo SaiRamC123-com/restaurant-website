@@ -84,7 +84,7 @@ export default function OwnerDashboard() {
     name: '',
     price: '',
     discountPrice: '',
-    category: 'Veg Mains',
+    category: 'veg-mains',
     description: '',
     imageUrl: '',
     isVegetarian: true,
@@ -399,7 +399,7 @@ export default function OwnerDashboard() {
       name: '',
       price: '',
       discountPrice: '',
-      category: 'Veg Mains',
+      category: 'veg-mains',
       description: '',
       imageUrl: '',
       isVegetarian: true,
@@ -996,8 +996,15 @@ export default function OwnerDashboard() {
                   onChange={(e) => setNewMenu({ ...newMenu, category: e.target.value })}
                   className="px-4 py-2 rounded-xl border border-ink/15 text-sm bg-white"
                 >
-                  {['Starters', 'Veg Mains', 'Non-veg Mains', 'Juices', 'Desserts', 'Special Combos'].map((c) => (
-                    <option key={c} value={c}>{c}</option>
+                  {[
+                    { id: 'starters', label: 'Starters' },
+                    { id: 'veg-mains', label: 'Veg Mains' },
+                    { id: 'non-veg-mains', label: 'Non-Veg Mains' },
+                    { id: 'juices', label: 'Juices' },
+                    { id: 'desserts', label: 'Desserts' },
+                    { id: 'special-combos', label: 'Special Combos' },
+                  ].map((c) => (
+                    <option key={c.id} value={c.id}>{c.label}</option>
                   ))}
                 </select>
                 <input
