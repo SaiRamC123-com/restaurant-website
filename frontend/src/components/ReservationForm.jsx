@@ -1,9 +1,20 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
+import { collection, onSnapshot, orderBy, query } from 'firebase/firestore'
+import { db } from '../firebase'
 
 export default function ReservationForm() {
-  const [form, setForm] = useState({ name: '', phone: '', date: '', time: '', guests: 2 })
+  const [form, setForm] = useState({ name: '', phone: '', date: '', time: '', guests: 2, tableNumber: '' })
+  const [tables, setTables] = useState([])
   const [status, setStatus] = useState('idle') // idle | sending | success | error
+
+  useEffect(() => {
+    const q = query(collection(db, 'tables'), orderBy('tableNumber', 'asc'))
+    const unsub = onSnapshot(q, (snap) => {
+      setTables(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+    })
+    return () => unsub()
+  }, [])
 
   function handleChange(e) {
     setForm((f) => ({ ...f, [e.target.name]: e.target.value }))
@@ -20,7 +31,7 @@ export default function ReservationForm() {
       })
       if (!res.ok) throw new Error('Failed')
       setStatus('success')
-      setForm({ name: '', phone: '', date: '', time: '', guests: 2 })
+      setForm({ name: '', phone: '', date: '', time: '', guests: 2, tableNumber: '' })
     } catch (err) {
       console.error(err)
       setStatus('error')
@@ -62,6 +73,7 @@ export default function ReservationForm() {
           <input
             type="date"
             name="date"
+            min={new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())}
             value={form.date}
             onChange={handleChange}
             required
@@ -75,6 +87,20 @@ export default function ReservationForm() {
             required
             className="bg-cream/5 border border-cream/15 rounded-xl px-4 py-3 text-cream font-body text-sm focus:outline-none focus:border-gold"
           />
+          <select
+            name="tableNumber"
+            value={form.tableNumber}
+            onChange={handleChange}
+            required
+            className="bg-ink border border-cream/15 rounded-xl px-4 py-3 text-cream font-body text-sm focus:outline-none focus:border-gold"
+          >
+            <option value="">Select Table ({tables.length} available)</option>
+            {tables.map((t) => (
+              <option key={t.id} value={t.tableNumber}>
+                Table {t.tableNumber} ({t.status || 'available'})
+              </option>
+            ))}
+          </select>
           <input
             type="number"
             name="guests"

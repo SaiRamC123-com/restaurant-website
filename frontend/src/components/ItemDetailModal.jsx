@@ -87,11 +87,12 @@ export default function ItemDetailModal({ item, onClose }) {
 
               <button
                 onClick={handleAdd}
-                className={`px-6 py-3 rounded-full font-body text-sm transition-colors ${
+                disabled={item.available === false}
+                className={`px-6 py-3 rounded-full font-body text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                   added ? 'bg-emerald-600 text-cream' : 'bg-ink text-cream hover:bg-gold hover:text-ink'
                 }`}
               >
-                {added ? 'Added ✓' : 'Add to Order'}
+                {item.available === false ? 'Sold Out' : added ? 'Added ✓' : 'Add to Order'}
               </button>
             </div>
           </div>

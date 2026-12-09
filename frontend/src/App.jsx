@@ -11,7 +11,6 @@ import KitchenDisplay from './pages/KitchenDisplay.jsx'
 import Login from './pages/Login.jsx'
 import OrderTracking from './pages/OrderTracking.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
-import ChatWidget from './components/ChatWidget.jsx'
 
 export default function App() {
   return (
@@ -43,7 +42,6 @@ export default function App() {
           </Routes>
           <Footer />
           <CartDrawer />
-          <ChatWidget />
         </CartProvider>
       </AuthProvider>
     </BrowserRouter>

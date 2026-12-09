@@ -1,4 +1,4 @@
-import { FiInstagram, FiMapPin, FiMail, FiPhone } from 'react-icons/fi'
+import { FiMapPin, FiMail, FiPhone } from 'react-icons/fi'
 
 export default function Footer() {
   return (
@@ -10,13 +10,6 @@ export default function Footer() {
             <FiMapPin size={14} className="shrink-0 mt-1" />
             <span>1082, Vinaya Marga, Near Jain Temple, Siddhartha Layout, Mysore, Karnataka – 570011, India</span>
           </p>
-          <a
-            href="#"
-            aria-label="Instagram"
-            className="w-9 h-9 rounded-full border border-cream/20 flex items-center justify-center hover:border-gold hover:text-gold transition-colors"
-          >
-            <FiInstagram size={15} />
-          </a>
         </div>
 
         <div>

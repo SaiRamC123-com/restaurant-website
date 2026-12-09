@@ -40,7 +40,9 @@ export default function MenuItemCard({ item, onOpen }) {
           src={item.image}
           alt={item.name}
           loading="lazy"
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+          className={`w-full h-full object-cover transition-transform duration-500 ${
+            isAvailable ? 'group-hover:scale-105' : 'blur-sm opacity-60 grayscale'
+          }`}
         />
         <span
           className={`absolute top-3 left-3 w-5 h-5 rounded-sm border-2 flex items-center justify-center bg-cream ${
@@ -52,9 +54,11 @@ export default function MenuItemCard({ item, onOpen }) {
           />
         </span>
         {!isAvailable && (
-          <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-ink/85 text-cream text-[10px] font-mono uppercase">
-            Sold Out
-          </span>
+          <div className="absolute inset-0 flex items-center justify-center bg-ink/30">
+            <span className="-rotate-12 px-4 py-1.5 rounded-full bg-rose-700 text-white text-xs font-mono uppercase tracking-widest shadow-lg border border-white/30">
+              Sold Out
+            </span>
+          </div>
         )}
       </div>
 
@@ -76,9 +80,10 @@ export default function MenuItemCard({ item, onOpen }) {
           </div>
           <button
             onClick={handleAdd}
-            className="bg-black text-white text-xs px-4 py-1.5 rounded-full"
+            disabled={!isAvailable}
+            className="bg-black text-white text-xs px-4 py-1.5 rounded-full disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            Add
+            {isAvailable ? 'Add' : 'Sold Out'}
           </button>
         </div>
       </div>

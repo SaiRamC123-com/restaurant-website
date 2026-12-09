@@ -63,6 +63,10 @@ export default function OwnerDashboard() {
   const [customers, setCustomers] = useState([])
   const [menuItems, setMenuItems] = useState([])
   const [invoices, setInvoices] = useState([])
+  const [reservations, setReservations] = useState([])
+  const [kitchenPhotos, setKitchenPhotos] = useState([])
+  const [kitchenPhotoDesc, setKitchenPhotoDesc] = useState('')
+  const [kitchenPhotoCat, setKitchenPhotoCat] = useState('Prep Station')
   const [staff, setStaff] = useState([])
   const [invoiceSearch, setInvoiceSearch] = useState('')
   const [invoicePayFilter, setInvoicePayFilter] = useState('all')
@@ -110,6 +114,7 @@ export default function OwnerDashboard() {
   const [customRejectionReason, setCustomRejectionReason] = useState('')
 
   const prevOrderCount = useRef(0)
+  const prevReservationCount = useRef(0)
 
   useEffect(() => {
     const unsubs = [
@@ -147,6 +152,21 @@ export default function OwnerDashboard() {
       }),
       onSnapshot(query(collection(db, 'invoices'), orderBy('createdAt', 'desc')), (snap) => {
         setInvoices(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+      }),
+      onSnapshot(query(collection(db, 'reservations'), orderBy('createdAt', 'desc')), (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        if (list.length > prevReservationCount.current && prevReservationCount.current !== 0) {
+          playNotificationSound()
+          const newest = list[0]
+          if (newest) {
+            speakOrderAlert(`New table reservation received from ${newest.name || 'Guest'}.`)
+          }
+        }
+        prevReservationCount.current = list.length
+        setReservations(list)
+      }),
+      onSnapshot(query(collection(db, 'kitchenPhotos'), orderBy('createdAt', 'desc')), (snap) => {
+        setKitchenPhotos(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
       }),
       onSnapshot(collection(db, 'users'), (snap) => {
         setStaff(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
@@ -410,7 +430,25 @@ export default function OwnerDashboard() {
     task.on(
       'state_changed',
       (snap) => setUploadProgress(Math.round((snap.bytesTransferred / snap.totalBytes) * 100)),
-      () => setUploadProgress(0),
+      () => {
+        // Fallback to compressed Data URL if Firebase Storage rules block upload
+        setUploadProgress(0)
+        const reader = new FileReader()
+        reader.onload = (ev) => {
+          const img = new Image()
+          img.onload = () => {
+            const canvas = document.createElement('canvas')
+            const maxW = 600
+            const scale = Math.min(1, maxW / img.width)
+            canvas.width = img.width * scale
+            canvas.height = img.height * scale
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
+            setNewMenu((prev) => ({ ...prev, imageUrl: canvas.toDataURL('image/jpeg', 0.8) }))
+          }
+          img.src = ev.target.result
+        }
+        reader.readAsDataURL(file)
+      },
       async () => {
         const url = await getDownloadURL(task.snapshot.ref)
         setNewMenu((prev) => ({ ...prev, imageUrl: url }))
@@ -612,6 +650,35 @@ export default function OwnerDashboard() {
                 </div>
               </div>
             </div>
+
+            {/* Table Reservations */}
+            {(() => {
+              const upcomingReservations = reservations.filter((r) => !r.date || r.date >= todayIST)
+              return (
+                <div className="bg-white border border-ink/10 rounded-2xl p-6">
+                  <h2 className="font-display text-xl mb-4">
+                    Table Reservations ({upcomingReservations.length})
+                  </h2>
+                  <div className="space-y-3">
+                    {upcomingReservations.slice(0, 10).map((r) => (
+                      <div key={r.id} className="flex flex-wrap justify-between items-center gap-2 text-sm border-b border-ink/5 pb-2">
+                        <div>
+                          <span className="font-medium">{r.name || 'Guest'}</span>
+                          <span className="text-xs text-muted ml-2">
+                            {r.tableNumber ? `Table ${r.tableNumber} • ` : ''}
+                            {r.guests ? `${r.guests} guests` : ''} • {r.date || ''} {r.time || ''}
+                          </span>
+                        </div>
+                        <span className="font-mono text-xs text-gold-dark">{r.phone || r.email || 'Reserved'}</span>
+                      </div>
+                    ))}
+                    {upcomingReservations.length === 0 && (
+                      <p className="text-sm text-muted">No upcoming table reservations.</p>
+                    )}
+                  </div>
+                </div>
+              )
+            })()}
           </div>
         )}
 
@@ -945,11 +1012,17 @@ export default function OwnerDashboard() {
                     {table.status !== 'available' && (
                       <button
                         onClick={() => handleCloseTableSession(table)}
-                        className="w-full py-2 rounded-full bg-ink text-cream text-xs font-mono uppercase hover:bg-gold hover:text-ink"
+                        className="w-full py-2 rounded-full bg-ink text-cream text-xs font-mono uppercase hover:bg-gold hover:text-ink mb-2"
                       >
                         Close Session & Free Table
                       </button>
                     )}
+                    <button
+                      onClick={() => deleteDoc(doc(db, 'tables', table.id))}
+                      className="w-full py-2 rounded-full border border-rose-200 text-rose-700 text-xs font-mono uppercase hover:bg-rose-50"
+                    >
+                      Remove Table
+                    </button>
                   </div>
                 )
               })}
@@ -1426,11 +1499,92 @@ export default function OwnerDashboard() {
         )}
 
         {activeTab === 'kitchen' && (
-          <div className="space-y-4">
-            <h1 className="font-display text-3xl">Kitchen Queue</h1>
-            <p className="text-sm text-muted">
-              Dedicated Kitchen Display is available at <code>/kitchen</code>.
-            </p>
+          <div className="space-y-6">
+            <div>
+              <h1 className="font-display text-3xl">Kitchen View &amp; Photos</h1>
+              <p className="text-sm text-muted mt-1">
+                Dedicated Kitchen Display is available at <code>/kitchen</code>.
+              </p>
+            </div>
+
+            <div className="bg-white border border-ink/10 rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-display text-xl">Kitchen Photos</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Category (e.g. Prep Station)"
+                    value={kitchenPhotoCat}
+                    onChange={(e) => setKitchenPhotoCat(e.target.value)}
+                    className="px-3 py-1.5 rounded-xl border border-ink/15 text-xs"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Description..."
+                    value={kitchenPhotoDesc}
+                    onChange={(e) => setKitchenPhotoDesc(e.target.value)}
+                    className="px-3 py-1.5 rounded-xl border border-ink/15 text-xs"
+                  />
+                  <label className="cursor-pointer bg-ink text-cream px-4 py-2 rounded-full text-xs font-mono uppercase hover:bg-gold hover:text-ink">
+                    + Add Photo
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (!file || !file.type.startsWith('image/')) return
+                        const reader = new FileReader()
+                        reader.onload = (ev) => {
+                          const img = new Image()
+                          img.onload = async () => {
+                            const canvas = document.createElement('canvas')
+                            const maxW = 800
+                            const scale = Math.min(1, maxW / img.width)
+                            canvas.width = img.width * scale
+                            canvas.height = img.height * scale
+                            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
+                            await addDoc(collection(db, 'kitchenPhotos'), {
+                              imageUrl: canvas.toDataURL('image/jpeg', 0.8),
+                              category: kitchenPhotoCat.trim() || 'Kitchen',
+                              description: kitchenPhotoDesc.trim() || '',
+                              createdAt: serverTimestamp(),
+                            })
+                            setKitchenPhotoDesc('')
+                          }
+                          img.src = ev.target.result
+                        }
+                        reader.readAsDataURL(file)
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {kitchenPhotos.map((p) => (
+                  <div key={p.id} className="relative rounded-2xl overflow-hidden border border-ink/10 bg-surface flex flex-col">
+                    <div className="relative aspect-square">
+                      <img src={p.imageUrl} alt={p.category || 'Kitchen'} className="w-full h-full object-cover" />
+                      <button
+                        onClick={() => deleteDoc(doc(db, 'kitchenPhotos', p.id))}
+                        className="absolute top-2 right-2 bg-rose-700 text-white p-1.5 rounded-full hover:bg-rose-800"
+                        title="Remove Photo"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="p-3 text-xs">
+                      <p className="font-mono uppercase text-gold-dark">{p.category || 'Kitchen'}</p>
+                      {p.description && <p className="text-muted mt-0.5 line-clamp-2">{p.description}</p>}
+                    </div>
+                  </div>
+                ))}
+                {kitchenPhotos.length === 0 && (
+                  <p className="col-span-full text-sm text-muted">No kitchen photos added yet.</p>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
