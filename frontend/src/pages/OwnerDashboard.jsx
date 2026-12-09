@@ -165,7 +165,7 @@ export default function OwnerDashboard() {
         prevReservationCount.current = list.length
         setReservations(list)
       }),
-      onSnapshot(query(collection(db, 'kitchenPhotos'), orderBy('createdAt', 'desc')), (snap) => {
+      onSnapshot(collection(db, 'kitchenPhotos'), (snap) => {
         setKitchenPhotos(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
       }),
       onSnapshot(collection(db, 'users'), (snap) => {
@@ -1539,13 +1539,13 @@ export default function OwnerDashboard() {
                           const img = new Image()
                           img.onload = async () => {
                             const canvas = document.createElement('canvas')
-                            const maxW = 800
+                            const maxW = 500
                             const scale = Math.min(1, maxW / img.width)
                             canvas.width = img.width * scale
                             canvas.height = img.height * scale
                             canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
                             await addDoc(collection(db, 'kitchenPhotos'), {
-                              imageUrl: canvas.toDataURL('image/jpeg', 0.8),
+                              imageUrl: canvas.toDataURL('image/jpeg', 0.7),
                               category: kitchenPhotoCat.trim() || 'Kitchen',
                               description: kitchenPhotoDesc.trim() || '',
                               createdAt: serverTimestamp(),

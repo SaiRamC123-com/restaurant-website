@@ -86,5 +86,11 @@ service cloud.firestore {
       allow create: if true;
       allow read, update, delete: if hasRole(['owner', 'manager']);
     }
+
+    // Kitchen Photos
+    match /kitchenPhotos/{photoId} {
+      allow read: if true;
+      allow write: if hasRole(['owner', 'manager', 'kitchen']);
+    }
   }
 }
