@@ -16,6 +16,7 @@ import { ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage'
 import { useAuth } from '../context/AuthContext'
 import { playNotificationSound } from '../utils/sound'
 import { speakOrderAlert } from '../utils/voice'
+import DigitalInvoiceCard from '../components/DigitalInvoiceCard'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   ResponsiveContainer,
@@ -112,6 +113,8 @@ export default function OwnerDashboard() {
   const [rejectingOrder, setRejectingOrder] = useState(null)
   const [rejectionReason, setRejectionReason] = useState('Restaurant temporarily unavailable.')
   const [customRejectionReason, setCustomRejectionReason] = useState('')
+  const [assigningOrder, setAssigningOrder] = useState(null)
+  const [deliveryPartnerForm, setDeliveryPartnerForm] = useState({ name: '', phone: '' })
 
   const prevOrderCount = useRef(0)
   const prevReservationCount = useRef(0)
@@ -192,6 +195,47 @@ export default function OwnerDashboard() {
     if (Number.isNaN(d.getTime())) return ''
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d)
   }
+
+  useEffect(() => {
+    const activeDeliveries = orders.filter(
+      (o) =>
+        o.orderType === 'delivery' &&
+        o.deliveryPartner &&
+        ['ready', 'served'].includes(o.orderStatus || o.status)
+    )
+    if (activeDeliveries.length === 0 || !navigator.geolocation) return
+
+    const pushLocation = () => {
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        const lat = pos.coords.latitude
+        const lng = pos.coords.longitude
+        let readable = `${lat.toFixed(4)}, ${lng.toFixed(4)}`
+        try {
+          const res = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`)
+          const data = await res.json()
+          const p = data?.features?.[0]?.properties
+          if (p) {
+            const addr = [p.name, p.street, p.district || p.locality, p.city].filter(Boolean).join(', ')
+            if (addr) readable = addr
+          }
+        } catch {
+          // Keep fallback
+        }
+        for (const o of activeDeliveries) {
+          await updateDoc(doc(db, 'orders', o.id), {
+            'deliveryPartner.lat': lat,
+            'deliveryPartner.lng': lng,
+            'deliveryPartner.location': readable,
+            'deliveryPartner.updatedAt': serverTimestamp(),
+          })
+        }
+      })
+    }
+
+    pushLocation()
+    const timer = setInterval(pushLocation, 10000)
+    return () => clearInterval(timer)
+  }, [orders])
 
   const formatISTDateTime = (ts) => {
     if (!ts) return 'Just now'
@@ -919,6 +963,8 @@ export default function OwnerDashboard() {
                           onClick={() => {
                             if (st === 'rejected') {
                               setRejectingOrder(order)
+                            } else if (st === 'ready' && order.orderType === 'delivery') {
+                              setAssigningOrder(order)
                             } else {
                               updateOrderStatus(order.id, st)
                             }
@@ -1191,6 +1237,69 @@ export default function OwnerDashboard() {
                 ))}
               {invoices.length === 0 && <p className="text-muted text-sm">No invoices generated yet.</p>}
             </div>
+
+            {/* Assign Delivery Partner Modal */}
+            {assigningOrder && (
+              <div className="fixed inset-0 bg-ink/50 z-50 flex items-center justify-center p-4 print:hidden">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    await updateDoc(doc(db, 'orders', assigningOrder.id), {
+                      orderStatus: 'ready',
+                      status: 'ready',
+                      deliveryPartner: {
+                        name: deliveryPartnerForm.name.trim(),
+                        phone: deliveryPartnerForm.phone.trim(),
+                        location: 'Detecting live location...',
+                      },
+                      updatedAt: serverTimestamp(),
+                    })
+                    setAssigningOrder(null)
+                    setDeliveryPartnerForm({ name: '', phone: '' })
+                  }}
+                  className="bg-white rounded-3xl max-w-md w-full p-8 space-y-4"
+                >
+                  <div>
+                    <p className="font-mono text-xs uppercase tracking-widest text-gold-dark mb-1">
+                      Ready for Delivery
+                    </p>
+                    <h2 className="font-display text-2xl text-ink">Assign Delivery Partner</h2>
+                  </div>
+                  <input
+                    required
+                    placeholder="Delivery Boy Name"
+                    value={deliveryPartnerForm.name}
+                    onChange={(e) => setDeliveryPartnerForm({ ...deliveryPartnerForm, name: e.target.value })}
+                    className="w-full px-4 py-2.5 rounded-xl border border-ink/15 text-sm"
+                  />
+                  <input
+                    required
+                    placeholder="Phone Number"
+                    value={deliveryPartnerForm.phone}
+                    onChange={(e) => setDeliveryPartnerForm({ ...deliveryPartnerForm, phone: e.target.value })}
+                    className="w-full px-4 py-2.5 rounded-xl border border-ink/15 text-sm"
+                  />
+                  <p className="text-xs text-muted">
+                    Live GPS location will update automatically every 10 seconds.
+                  </p>
+                  <div className="flex gap-3 pt-2">
+                    <button
+                      type="submit"
+                      className="flex-1 py-2.5 rounded-full bg-ink text-cream text-xs font-mono uppercase hover:bg-gold hover:text-ink"
+                    >
+                      Save & Mark Ready
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssigningOrder(null)}
+                      className="px-5 py-2.5 rounded-full border border-ink/15 text-xs font-mono uppercase"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
 
             {/* Order Rejection Modal */}
             {rejectingOrder && (
@@ -1839,6 +1948,69 @@ export default function OwnerDashboard() {
             </div>
           </div>
         )}
+            {/* Assign Delivery Partner Modal */}
+            {assigningOrder && (
+              <div className="fixed inset-0 bg-ink/50 z-50 flex items-center justify-center p-4 print:hidden">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault()
+                    await updateDoc(doc(db, 'orders', assigningOrder.id), {
+                      orderStatus: 'ready',
+                      status: 'ready',
+                      deliveryPartner: {
+                        name: deliveryPartnerForm.name.trim(),
+                        phone: deliveryPartnerForm.phone.trim(),
+                        location: 'Detecting live location...',
+                      },
+                      updatedAt: serverTimestamp(),
+                    })
+                    setAssigningOrder(null)
+                    setDeliveryPartnerForm({ name: '', phone: '' })
+                  }}
+                  className="bg-white rounded-3xl max-w-md w-full p-8 space-y-4"
+                >
+                  <div>
+                    <p className="font-mono text-xs uppercase tracking-widest text-gold-dark mb-1">
+                      Ready for Delivery
+                    </p>
+                    <h2 className="font-display text-2xl text-ink">Assign Delivery Partner</h2>
+                  </div>
+                  <input
+                    required
+                    placeholder="Delivery Boy Name"
+                    value={deliveryPartnerForm.name}
+                    onChange={(e) => setDeliveryPartnerForm({ ...deliveryPartnerForm, name: e.target.value })}
+                    className="w-full px-4 py-2.5 rounded-xl border border-ink/15 text-sm"
+                  />
+                  <input
+                    required
+                    placeholder="Phone Number"
+                    value={deliveryPartnerForm.phone}
+                    onChange={(e) => setDeliveryPartnerForm({ ...deliveryPartnerForm, phone: e.target.value })}
+                    className="w-full px-4 py-2.5 rounded-xl border border-ink/15 text-sm"
+                  />
+                  <p className="text-xs text-muted">
+                    Live GPS location will update automatically every 10 seconds.
+                  </p>
+                  <div className="flex gap-3 pt-2">
+                    <button
+                      type="submit"
+                      className="flex-1 py-2.5 rounded-full bg-ink text-cream text-xs font-mono uppercase hover:bg-gold hover:text-ink"
+                    >
+                      Save & Mark Ready
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAssigningOrder(null)}
+                      className="px-5 py-2.5 rounded-full border border-ink/15 text-xs font-mono uppercase"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
             {/* Order Rejection Modal */}
             {rejectingOrder && (
               <div className="fixed inset-0 bg-ink/50 z-50 flex items-center justify-center p-4 print:hidden">
@@ -1909,50 +2081,15 @@ export default function OwnerDashboard() {
 
             {/* Printable Invoice Modal */}
             {selectedInvoice && (
-              <div className="fixed inset-0 bg-ink/50 z-50 flex items-center justify-center p-4 print:static print:bg-white print:p-0">
-                <div className="bg-white rounded-3xl max-w-lg w-full p-8 space-y-5 print:rounded-none print:max-w-full">
-                  <div className="flex justify-between items-start border-b border-ink/10 pb-4">
-                    <div>
-                      <p className="font-mono text-xs uppercase tracking-[0.25em] text-gold">Sharada Cafe</p>
-                      <h2 className="font-display text-2xl">Digital Invoice</h2>
-                      <p className="font-mono text-xs text-muted">{selectedInvoice.invoiceNumber}</p>
-                    </div>
-                    <span className="px-3 py-1 rounded-full bg-cream text-xs font-mono uppercase">
-                      {selectedInvoice.paymentStatus}
-                    </span>
-                  </div>
-                  <div className="text-xs text-muted space-y-1">
-                    <p><strong>Customer:</strong> {selectedInvoice.customerName || 'Guest'} ({selectedInvoice.customerPhone || '—'})</p>
-                    <p><strong>Date:</strong> {formatISTDateTime(selectedInvoice.createdAt)}</p>
-                    <p><strong>Order ID:</strong> {selectedInvoice.orderId}</p>
-                  </div>
-                  <div className="border-t border-b border-ink/10 py-3 space-y-1.5 text-sm">
-                    {(selectedInvoice.itemsSnapshot || []).map((item, idx) => (
-                      <div key={idx} className="flex justify-between">
-                        <span>{item.qty} × {item.name}</span>
-                        <span>₹{item.lineTotal || item.price * item.qty}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="space-y-1 text-sm">
-                    <div className="flex justify-between text-muted"><span>Subtotal</span><span>₹{selectedInvoice.subtotal}</span></div>
-                    <div className="flex justify-between text-muted"><span>GST (5%)</span><span>₹{selectedInvoice.taxBreakdown?.gstAmount ?? 0}</span></div>
-                    <div className="flex justify-between font-medium text-base pt-1"><span>Total</span><span>₹{selectedInvoice.totalAmount}</span></div>
-                  </div>
-                  <div className="flex gap-3 pt-2 print:hidden">
-                    <button
-                      onClick={() => window.print()}
-                      className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-full bg-ink text-cream text-xs font-mono uppercase hover:bg-gold hover:text-ink"
-                    >
-                      <Printer className="w-4 h-4" /> Print / Download PDF
-                    </button>
-                    <button
-                      onClick={() => setSelectedInvoice(null)}
-                      className="px-5 py-2.5 rounded-full border border-ink/15 text-xs font-mono uppercase"
-                    >
-                      Close
-                    </button>
-                  </div>
+              <div className="fixed inset-0 bg-ink/60 z-50 flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0">
+                <div className="max-w-lg w-full">
+                  <DigitalInvoiceCard
+                    invoice={{
+                      ...selectedInvoice,
+                      dateFormatted: formatISTDateTime(selectedInvoice.createdAt),
+                    }}
+                    onClose={() => setSelectedInvoice(null)}
+                  />
                 </div>
               </div>
             )}

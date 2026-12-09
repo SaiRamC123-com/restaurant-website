@@ -4,6 +4,7 @@ import { doc, onSnapshot } from 'firebase/firestore'
 import { db } from '../firebase'
 import { CheckCircle2, Clock, ChefHat, Utensils, Printer, Download, Volume2, VolumeX, Sparkles, XCircle } from 'lucide-react'
 import FlowerShower from '../components/FlowerShower'
+import DigitalInvoiceCard from '../components/DigitalInvoiceCard'
 import { speakThankYou, stopSpeaking } from '../utils/voice'
 
 const STEPS = [
@@ -214,89 +215,53 @@ export default function OrderTracking() {
               )
             })}
           </div>
+
+          {order.orderType === 'delivery' && order.deliveryPartner && (
+            <div className="mt-6 p-4 rounded-2xl bg-cream/60 border border-gold/30 text-sm space-y-1">
+              <p className="font-mono text-xs uppercase tracking-wider text-gold-dark">
+                Delivery Partner Assigned
+              </p>
+              <p><strong>Name:</strong> {order.deliveryPartner.name}</p>
+              <p>
+                <strong>Phone:</strong>{' '}
+                <a href={`tel:${order.deliveryPartner.phone}`} className="text-gold-dark underline">
+                  {order.deliveryPartner.phone}
+                </a>
+              </p>
+              <p><strong>Location:</strong> {order.deliveryPartner.location}</p>
+              <p className="text-[11px] font-mono text-emerald-700">Live • Updates every 10s</p>
+            </div>
+          )}
         </div>
 
-        {/* Digital Bill / Invoice */}
-        <div className="bg-white border border-ink/10 rounded-3xl p-8">
-          <div className="flex flex-wrap justify-between items-start gap-4 border-b border-ink/10 pb-6 mb-6">
-            <div>
-              <p className="font-mono text-xs uppercase tracking-[0.25em] text-gold mb-1">
-                Sharada Cafe
-              </p>
-              <p className="text-[11px] text-muted mb-2">
-                1082, Vinaya Marga, Near Jain Temple, Siddhartha Layout, Mysore, Karnataka – 570011, India.
-              </p>
-              <h2 className="font-display text-2xl text-ink">Digital Invoice</h2>
-              <p className="font-mono text-xs text-muted mt-1">
-                Invoice: {invoice?.invoiceNumber || `SE-${order.id.slice(-6).toUpperCase()}`}
-              </p>
-              <p className="text-xs text-muted mt-0.5">
-                Customer: {invoice?.customerName || order.customerName || 'Guest'}
-              </p>
-            </div>
-            <div className="text-right">
-              <span
-                className={`inline-block px-3 py-1 rounded-full text-xs font-mono uppercase ${
-                  payStatus === 'paid'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : payStatus === 'failed'
-                    ? 'bg-red-100 text-red-800'
-                    : 'bg-amber-100 text-amber-800'
-                }`}
-              >
-                {payStatus}
-              </span>
-              <p className="text-xs text-muted mt-2 uppercase font-mono">{payMethod}</p>
-            </div>
+        {/* Digital Bill / Invoice (shown only after payment is verified/collected) */}
+        {payStatus === 'paid' || payStatus === 'successful' ? (
+          <DigitalInvoiceCard
+            invoice={{
+              invoiceNumber: invoice?.invoiceNumber || `SE-${order.id.slice(-6).toUpperCase()}`,
+              orderId: order.id,
+              customerName: invoice?.customerName || order.customerName || 'Guest',
+              customerPhone: invoice?.customerPhone || order.customerPhone || order.phone || '',
+              itemsSnapshot: billItems,
+              subtotal,
+              taxBreakdown: { gstAmount: tax },
+              deliveryCharge: invoice?.deliveryCharge ?? order.deliveryCharge ?? 0,
+              discount,
+              totalAmount,
+              paymentMethod: payMethod,
+              paymentStatus: payStatus,
+            }}
+          />
+        ) : (
+          <div className="bg-white border border-ink/10 rounded-3xl p-8 text-center space-y-2 print:hidden">
+            <p className="font-mono text-xs uppercase tracking-wider text-amber-700">
+              Payment Pending ({payMethod})
+            </p>
+            <p className="text-sm text-muted">
+              Your Digital Invoice &amp; PDF download will be available here as soon as your payment is confirmed / cash is collected.
+            </p>
           </div>
-
-          <div className="space-y-2 text-sm mb-6">
-            {billItems.map((item, i) => (
-              <div key={i} className="flex justify-between">
-                <span>
-                  {item.qty} × {item.name} <span className="text-muted">(₹{item.price})</span>
-                </span>
-                <span>₹{item.lineTotal || item.price * item.qty}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="border-t border-ink/10 pt-4 space-y-1.5 text-sm">
-            <div className="flex justify-between text-muted">
-              <span>Subtotal</span>
-              <span>₹{subtotal}</span>
-            </div>
-            <div className="flex justify-between text-muted">
-              <span>GST (5%)</span>
-              <span>₹{tax}</span>
-            </div>
-            {discount > 0 && (
-              <div className="flex justify-between text-emerald-700">
-                <span>Discount</span>
-                <span>-₹{discount}</span>
-              </div>
-            )}
-            <div className="flex justify-between font-medium text-base pt-2 border-t border-ink/10">
-              <span>Total Payable</span>
-              <span>₹{totalAmount}</span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-3 mt-6 print:hidden">
-            <button
-              onClick={() => window.print()}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-ink text-cream text-xs font-mono uppercase hover:bg-gold hover:text-ink transition-colors"
-            >
-              <Printer className="w-4 h-4" /> Print Invoice
-            </button>
-            <button
-              onClick={() => window.print()}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-full border border-ink/15 text-xs font-mono uppercase hover:bg-cream transition-colors"
-            >
-              <Download className="w-4 h-4" /> Download PDF
-            </button>
-          </div>
-        </div>
+        )}
       </div>
     </div>
   )
