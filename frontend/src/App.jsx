@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { CartProvider } from './context/CartContext.jsx'
 import { AuthProvider } from './context/AuthContext.jsx'
@@ -13,6 +14,14 @@ import OrderTracking from './pages/OrderTracking.jsx'
 import ProtectedRoute from './components/ProtectedRoute.jsx'
 
 export default function App() {
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const table = params.get('table')
+    if (table) {
+      sessionStorage.setItem('tableNumber', table)
+    }
+  }, [])
+
   return (
     <BrowserRouter>
       <AuthProvider>
