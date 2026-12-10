@@ -117,7 +117,7 @@ export default function Checkout() {
         sessionStorage.setItem('deliveryLat', String(lat))
         sessionStorage.setItem('deliveryLng', String(lng))
         try {
-          const res = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`)
+          const res = await fetch(`${API_BASE}/api/geocode/reverse?lat=${lat}&lon=${lng}`)
           const data = await res.json()
           const feat = data?.features?.[0]
           if (feat?.properties) {
@@ -165,7 +165,7 @@ export default function Checkout() {
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(
-          `https://photon.komoot.io/api/?q=${encodeURIComponent(address)}&lat=${zoneConfig.latitude}&lon=${zoneConfig.longitude}&limit=6`
+          `${API_BASE}/api/geocode/search?q=${encodeURIComponent(address)}&lat=${zoneConfig.latitude}&lon=${zoneConfig.longitude}`
         )
         const data = await res.json()
         const features = Array.isArray(data?.features) ? data.features : []

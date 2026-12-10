@@ -10,6 +10,7 @@ const menuRoute = require('./routes/menu')
 const billingRoute = require('./routes/billing')
 const staffRoute = require('./routes/staff')
 const paymentsRoute = require('./routes/payments')
+const geocodeRoute = require('./routes/geocode')
 
 const app = express()
 const PORT = process.env.PORT || 5000
@@ -26,6 +27,7 @@ app.use('/api/menu', menuRoute)
 app.use('/api/billing', billingRoute)
 app.use('/api/staff', staffRoute)
 app.use('/api/payments', paymentsRoute)
+app.use('/api/geocode', geocodeRoute)
 
 app.get('/', (req, res) => {
   res.send('Restaurant API is running')
