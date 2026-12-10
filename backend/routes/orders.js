@@ -258,7 +258,7 @@ router.post('/', optionalAuth, async (req, res) => {
     })
   } catch (err) {
     console.error('Create order error:', err)
-    res.status(500).json({ error: 'Failed to place order' })
+    res.status(500).json({ error: err.message || 'Failed to place order' })
   }
 })
 
