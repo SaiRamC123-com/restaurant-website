@@ -76,25 +76,30 @@ router.post('/', optionalAuth, async (req, res) => {
     const cleanPhone = (customerPhone || phone || '').trim()
     const cleanName = (customerName || 'Guest').trim()
 
-    // Server-side price snapshot & validation
+    // Server-side price snapshot & validation (parallelized)
+    const menuSnaps = await Promise.all(
+      items.map((item) =>
+        item.id ? db.collection('menuItems').doc(String(item.id)).get() : Promise.resolve(null)
+      )
+    )
+
     const validatedItems = []
     let subtotal = 0
 
-    for (const item of items) {
+    for (let idx = 0; idx < items.length; idx++) {
+      const item = items[idx]
+      const menuSnap = menuSnaps[idx]
       const qty = Math.max(1, Number(item.qty || item.quantity || 1))
       let unitPrice = Number(item.price || 0)
       let itemName = item.name || 'Menu Item'
 
-      if (item.id) {
-        const menuSnap = await db.collection('menuItems').doc(String(item.id)).get()
-        if (menuSnap.exists) {
-          const menuData = menuSnap.data()
-          if (menuData.isArchived === true || menuData.isAvailable === false || menuData.available === false) {
-            return res.status(400).json({ error: `${menuData.name || itemName} is currently unavailable` })
-          }
-          unitPrice = Number(menuData.price || unitPrice)
-          itemName = menuData.name || itemName
+      if (menuSnap && menuSnap.exists) {
+        const menuData = menuSnap.data()
+        if (menuData.isArchived === true || menuData.isAvailable === false || menuData.available === false) {
+          return res.status(400).json({ error: `${menuData.name || itemName} is currently unavailable` })
         }
+        unitPrice = Number(menuData.price || unitPrice)
+        itemName = menuData.name || itemName
       }
 
       const lineTotal = unitPrice * qty
@@ -212,31 +217,32 @@ router.post('/', optionalAuth, async (req, res) => {
     const docRef = await db.collection('orders').add(order)
     const invoiceNumber = `SE-${new Date().getFullYear()}-${docRef.id.slice(-6).toUpperCase()}`
 
-    // Idempotent digital invoice linked 1:1 with orderId
-    await db.collection('invoices').doc(docRef.id).set({
-      invoiceId: docRef.id,
-      invoiceNumber,
-      orderId: docRef.id,
-      restaurantId,
-      customerId,
-      customerName: cleanName,
-      customerPhone: cleanPhone,
-      orderType,
-      tableNumber: tableNumber ? Number(tableNumber) : null,
-      itemsSnapshot: validatedItems,
-      subtotal,
-      discount: safeDiscount,
-      deliveryCharge,
-      taxBreakdown: { gstRate: TAX_RATE, gstAmount: tax },
-      totalAmount,
-      currency: 'INR',
-      paymentMethod,
-      paymentStatus: 'pending',
-      invoiceStatus: 'issued',
-      createdAt: FieldValue.serverTimestamp(),
-    })
-
-    await docRef.update({ invoiceId: docRef.id, invoiceNumber })
+    // Idempotent digital invoice linked 1:1 with orderId (parallelized)
+    await Promise.all([
+      db.collection('invoices').doc(docRef.id).set({
+        invoiceId: docRef.id,
+        invoiceNumber,
+        orderId: docRef.id,
+        restaurantId,
+        customerId,
+        customerName: cleanName,
+        customerPhone: cleanPhone,
+        orderType,
+        tableNumber: tableNumber ? Number(tableNumber) : null,
+        itemsSnapshot: validatedItems,
+        subtotal,
+        discount: safeDiscount,
+        deliveryCharge,
+        taxBreakdown: { gstRate: TAX_RATE, gstAmount: tax },
+        totalAmount,
+        currency: 'INR',
+        paymentMethod,
+        paymentStatus: 'pending',
+        invoiceStatus: 'issued',
+        createdAt: FieldValue.serverTimestamp(),
+      }),
+      docRef.update({ invoiceId: docRef.id, invoiceNumber }),
+    ])
 
     res.status(201).json({
       id: docRef.id,
