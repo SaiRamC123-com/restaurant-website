@@ -20,6 +20,10 @@ export default function App() {
     if (table) {
       sessionStorage.setItem('tableNumber', table)
     }
+    const apiBase = import.meta.env.VITE_API_URL
+    if (apiBase) {
+      fetch(apiBase).catch(() => {})
+    }
   }, [])
 
   return (
