@@ -117,74 +117,16 @@ router.post('/', optionalAuth, async (req, res) => {
     const safeDiscount = Math.max(0, Number(discount) || 0)
     const totalAmount = Math.max(0, Math.round((subtotal + tax + deliveryCharge - safeDiscount) * 100) / 100)
 
-    // Upsert customer record if phone is provided
-    let customerId = req.user?.uid || null
-    if (cleanPhone) {
-      const custQuery = await db
-        .collection('customers')
-        .where('phone', '==', cleanPhone)
-        .limit(1)
-        .get()
-
-      if (custQuery.empty) {
-        const custRef = await db.collection('customers').add({
-          restaurantId,
-          name: cleanName,
-          phone: cleanPhone,
-          email: email || '',
-          address: address || '',
-          totalOrders: 1,
-          totalSpent: 0,
-          lastOrderAt: FieldValue.serverTimestamp(),
-          createdAt: FieldValue.serverTimestamp(),
-        })
-        customerId = custRef.id
-      } else {
-        const custDoc = custQuery.docs[0]
-        customerId = custDoc.id
-        await custDoc.ref.update({
-          name: cleanName,
-          email: email || custDoc.data().email || '',
-          address: address || custDoc.data().address || '',
-          totalOrders: FieldValue.increment(1),
-          lastOrderAt: FieldValue.serverTimestamp(),
-        })
-      }
-    }
-
-    // Handle dine-in session
-    let activeSessionId = sessionId
-    if (orderType === 'dine_in' && tableNumber) {
-      if (!activeSessionId) {
-        const sessionRef = await db.collection('diningSessions').add({
-          restaurantId,
-          tableId: tableId || `table-${tableNumber}`,
-          tableNumber: Number(tableNumber),
-          customerName: cleanName,
-          customerPhone: cleanPhone,
-          status: 'active',
-          createdAt: FieldValue.serverTimestamp(),
-        })
-        activeSessionId = sessionRef.id
-
-        if (tableId) {
-          await db.collection('tables').doc(tableId).set(
-            {
-              status: 'ordering',
-              currentSessionId: activeSessionId,
-              customerName: cleanName,
-              customerPhone: cleanPhone,
-              updatedAt: FieldValue.serverTimestamp(),
-            },
-            { merge: true }
-          )
-        }
-      }
-    }
+    const orderRef = db.collection('orders').doc()
+    const orderId = orderRef.id
+    const invoiceNumber = `SE-${new Date().getFullYear()}-${orderId.slice(-6).toUpperCase()}`
 
     const order = {
       restaurantId,
-      customerId,
+      orderId,
+      invoiceId: orderId,
+      invoiceNumber,
+      customerId: req.user?.uid || null,
       customerName: cleanName,
       customerPhone: cleanPhone,
       phone: cleanPhone,
@@ -195,7 +137,7 @@ router.post('/', optionalAuth, async (req, res) => {
       orderType,
       tableId,
       tableNumber: tableNumber ? Number(tableNumber) : null,
-      sessionId: activeSessionId,
+      sessionId: sessionId || null,
       items: validatedItems,
       subtotal,
       tax,
@@ -214,17 +156,31 @@ router.post('/', optionalAuth, async (req, res) => {
       updatedAt: FieldValue.serverTimestamp(),
     }
 
-    const docRef = await db.collection('orders').add(order)
-    const invoiceNumber = `SE-${new Date().getFullYear()}-${docRef.id.slice(-6).toUpperCase()}`
+    await orderRef.set(order)
 
-    // Idempotent digital invoice linked 1:1 with orderId (parallelized)
-    await Promise.all([
-      db.collection('invoices').doc(docRef.id).set({
-        invoiceId: docRef.id,
+    // Respond immediately for fast 1-2s COD confirmation
+    res.status(201).json({
+      id: orderId,
+      orderId,
+      invoiceId: orderId,
+      invoiceNumber,
+      sessionId: sessionId || null,
+      subtotal,
+      tax,
+      deliveryCharge,
+      totalAmount,
+      orderStatus: 'new',
+      paymentStatus: 'pending',
+    })
+
+    // Background tasks: invoice creation, customer upsert, and dine-in session
+    Promise.allSettled([
+      db.collection('invoices').doc(orderId).set({
+        invoiceId: orderId,
         invoiceNumber,
-        orderId: docRef.id,
+        orderId,
         restaurantId,
-        customerId,
+        customerId: req.user?.uid || null,
         customerName: cleanName,
         customerPhone: cleanPhone,
         orderType,
@@ -241,21 +197,48 @@ router.post('/', optionalAuth, async (req, res) => {
         invoiceStatus: 'issued',
         createdAt: FieldValue.serverTimestamp(),
       }),
-      docRef.update({ invoiceId: docRef.id, invoiceNumber }),
-    ])
-
-    res.status(201).json({
-      id: docRef.id,
-      orderId: docRef.id,
-      invoiceId: docRef.id,
-      invoiceNumber,
-      sessionId: activeSessionId,
-      subtotal,
-      tax,
-      totalAmount,
-      orderStatus: 'new',
-      paymentStatus: 'pending',
-    })
+      cleanPhone
+        ? db
+            .collection('customers')
+            .where('phone', '==', cleanPhone)
+            .limit(1)
+            .get()
+            .then((custQuery) => {
+              if (custQuery.empty) {
+                return db.collection('customers').add({
+                  restaurantId,
+                  name: cleanName,
+                  phone: cleanPhone,
+                  email: email || '',
+                  address: address || '',
+                  totalOrders: 1,
+                  totalSpent: 0,
+                  lastOrderAt: FieldValue.serverTimestamp(),
+                  createdAt: FieldValue.serverTimestamp(),
+                })
+              }
+              const custDoc = custQuery.docs[0]
+              return custDoc.ref.update({
+                name: cleanName,
+                email: email || custDoc.data().email || '',
+                address: address || custDoc.data().address || '',
+                totalOrders: FieldValue.increment(1),
+                lastOrderAt: FieldValue.serverTimestamp(),
+              })
+            })
+        : Promise.resolve(),
+      orderType === 'dine_in' && tableNumber && tableId
+        ? db.collection('tables').doc(tableId).set(
+            {
+              status: 'ordering',
+              customerName: cleanName,
+              customerPhone: cleanPhone,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          )
+        : Promise.resolve(),
+    ]).catch((bgErr) => console.error('Background order task error:', bgErr))
   } catch (err) {
     console.error('Create order error:', err)
     res.status(500).json({ error: err.message || 'Failed to place order' })
