@@ -1485,11 +1485,14 @@ export default function OwnerDashboard() {
                   className="px-4 py-2 rounded-xl border border-ink/15 text-sm bg-white"
                 >
                   {[
-                    { id: 'starters', label: 'Starters' },
-                    { id: 'veg-mains', label: 'Veg Mains' },
-                    { id: 'non-veg-mains', label: 'Non-Veg Mains' },
-                    { id: 'juices', label: 'Juices' },
+                    { id: 'beverages', label: 'Beverages' },
                     { id: 'desserts', label: 'Desserts' },
+                    { id: 'burgers-sandwiches', label: 'Burgers & Sandwiches' },
+                    { id: 'pasta-rolls', label: 'Pasta & Rolls' },
+                    { id: 'pizzas-garlic-bread', label: 'Pizzas & Garlic Bread' },
+                    { id: 'chinese-starters', label: 'Chinese Starters' },
+                    { id: 'noodles-rice', label: 'Noodles & Rice' },
+                    { id: 'soups', label: 'Soups' },
                     { id: 'special-combos', label: 'Special Combos' },
                   ].map((c) => (
                     <option key={c.id} value={c.id}>{c.label}</option>
