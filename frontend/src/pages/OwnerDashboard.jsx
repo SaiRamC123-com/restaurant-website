@@ -89,7 +89,8 @@ export default function OwnerDashboard() {
     name: '',
     price: '',
     discountPrice: '',
-    category: 'veg-mains',
+    category: 'beverages-desserts',
+    subCategory: '',
     description: '',
     imageUrl: '',
     isVegetarian: true,
@@ -510,6 +511,7 @@ export default function OwnerDashboard() {
       price: Number(newMenu.price),
       discountPrice: newMenu.discountPrice ? Number(newMenu.discountPrice) : null,
       category: newMenu.category,
+      subCategory: newMenu.subCategory || '',
       description: newMenu.description.trim(),
       imageUrl: newMenu.imageUrl || '/images/paneer-tikka.jpg',
       isVegetarian: Boolean(newMenu.isVegetarian),
@@ -1497,6 +1499,19 @@ export default function OwnerDashboard() {
                     <option key={c.id} value={c.id}>{c.label}</option>
                   ))}
                 </select>
+                {newMenu.category === 'burgers-sandwiches' && (
+                  <select
+                    value={newMenu.subCategory}
+                    onChange={(e) => setNewMenu({ ...newMenu, subCategory: e.target.value })}
+                    className="px-4 py-2 rounded-xl border border-ink/15 text-sm bg-white"
+                  >
+                    <option value="">Sub-category (optional)</option>
+                    <option value="Gourmet Burgers">Gourmet Burgers</option>
+                    <option value="Tortilla Rolls">Tortilla Rolls</option>
+                    <option value="Grilled Sandwiches">Grilled Sandwiches</option>
+                    <option value="Artisan Pasta">Artisan Pasta</option>
+                  </select>
+                )}
                 <div className="flex items-center border border-ink/15 rounded-xl px-4 py-2 bg-white">
                   <input
                     type="number"

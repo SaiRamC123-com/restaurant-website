@@ -15,8 +15,11 @@ const normalizeCategory = (cat) => {
   return slug
 }
 
+const BURGER_SUBCATEGORIES = ['All', 'Gourmet Burgers', 'Tortilla Rolls', 'Grilled Sandwiches', 'Artisan Pasta']
+
 export default function MenuGrid() {
   const [active, setActive] = useState(staticCategories[0])
+  const [subActive, setSubActive] = useState('All')
   const [selectedItem, setSelectedItem] = useState(null)
   const [firestoreItems, setFirestoreItems] = useState([])
 
@@ -51,7 +54,13 @@ export default function MenuGrid() {
     return Array.from(set)
   }, [firestoreItems])
 
-  const filteredItems = mergedMenu.filter((item) => item.category === active)
+  const filteredItems = mergedMenu.filter((item) => {
+    if (item.category !== active) return false
+    if (active === 'burgers-sandwiches' && subActive !== 'All') {
+      return item.subCategory === subActive
+    }
+    return true
+  })
 
   return (
     <section id="menu" className="max-w-6xl mx-auto px-6 py-20 scroll-mt-20">
@@ -60,8 +69,32 @@ export default function MenuGrid() {
         <h2 className="font-display text-4xl text-ink">Crafted, Course by Course</h2>
       </div>
 
-      <div className="mb-10">
-        <CategoryTabs active={active} setActive={setActive} categories={dynamicCategories} />
+      <div className="mb-10 space-y-4">
+        <CategoryTabs
+          active={active}
+          setActive={(cat) => {
+            setActive(cat)
+            setSubActive('All')
+          }}
+          categories={dynamicCategories}
+        />
+        {active === 'burgers-sandwiches' && (
+          <div className="flex flex-wrap justify-center gap-2">
+            {BURGER_SUBCATEGORIES.map((sub) => (
+              <button
+                key={sub}
+                onClick={() => setSubActive(sub)}
+                className={`px-4 py-1.5 rounded-full text-xs font-mono transition-colors border ${
+                  subActive === sub
+                    ? 'bg-gold text-ink border-gold font-medium'
+                    : 'border-ink/15 text-ink/70 hover:bg-cream'
+                }`}
+              >
+                {sub}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4 md:gap-6">
