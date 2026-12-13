@@ -544,6 +544,7 @@ export default function OwnerDashboard() {
       isBestseller: false,
       preparationTime: '15 mins',
     })
+    e.target.reset()
   }
 
   const toggleMenuAvailability = async (item) => {
