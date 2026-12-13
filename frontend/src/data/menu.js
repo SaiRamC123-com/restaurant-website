@@ -1,6 +1,5 @@
 export const categories = [
-  'beverages',
-  'desserts',
+  'beverages-desserts',
   'burgers-sandwiches',
   'pasta-rolls',
   'pizzas-garlic-bread',

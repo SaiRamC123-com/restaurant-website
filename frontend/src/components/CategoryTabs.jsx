@@ -2,8 +2,7 @@ import { motion } from 'framer-motion'
 import { categories as staticCategories } from '../data/menu.js'
 
 const labels = {
-  beverages: 'Beverages',
-  desserts: 'Desserts',
+  'beverages-desserts': 'Beverages & Desserts',
   'burgers-sandwiches': 'Burgers & Sandwiches',
   'pasta-rolls': 'Pasta & Rolls',
   'pizzas-garlic-bread': 'Pizzas & Garlic Bread',

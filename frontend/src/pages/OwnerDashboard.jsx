@@ -1485,8 +1485,7 @@ export default function OwnerDashboard() {
                   className="px-4 py-2 rounded-xl border border-ink/15 text-sm bg-white"
                 >
                   {[
-                    { id: 'beverages', label: 'Beverages' },
-                    { id: 'desserts', label: 'Desserts' },
+                    { id: 'beverages-desserts', label: 'Beverages & Desserts' },
                     { id: 'burgers-sandwiches', label: 'Burgers & Sandwiches' },
                     { id: 'pasta-rolls', label: 'Pasta & Rolls' },
                     { id: 'pizzas-garlic-bread', label: 'Pizzas & Garlic Bread' },

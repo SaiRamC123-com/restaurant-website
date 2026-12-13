@@ -8,8 +8,9 @@ import MenuItemCard from './MenuItemCard.jsx'
 import ItemDetailModal from './ItemDetailModal.jsx'
 
 const normalizeCategory = (cat) => {
-  if (!cat) return 'starters'
+  if (!cat) return 'beverages-desserts'
   const slug = String(cat).trim().toLowerCase().replace(/\s+/g, '-')
+  if (slug === 'beverages' || slug === 'desserts' || slug === 'juices') return 'beverages-desserts'
   if (staticCategories.includes(slug)) return slug
   return slug
 }
