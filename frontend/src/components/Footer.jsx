@@ -27,8 +27,10 @@ export default function Footer() {
           </p>
         </div>
       </div>
-      <div className="text-center text-xs text-cream/40 font-mono pb-8">
-        © {new Date().getFullYear()} Sharada Cafe
+      <div className="text-center text-xs text-cream/40 font-mono pb-8 space-x-4">
+        <span>© {new Date().getFullYear()} Sharada Cafe</span>
+        <a href="/privacy-policy" className="hover:text-gold underline">Privacy Policy</a>
+        <a href="/terms" className="hover:text-gold underline">Terms &amp; Conditions</a>
       </div>
     </footer>
   )

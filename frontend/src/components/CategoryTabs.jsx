@@ -7,6 +7,7 @@ const labels = {
   'non-veg-mains': 'Non-Veg Mains',
   juices: 'Juices',
   desserts: 'Desserts',
+  'special-combos': 'Special Combos',
 }
 
 export default function CategoryTabs({ active, setActive, categories = staticCategories }) {

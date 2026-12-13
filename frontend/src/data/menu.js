@@ -1,4 +1,4 @@
-export const categories = ['starters', 'veg-mains', 'non-veg-mains', 'juices', 'desserts']
+export const categories = ['starters', 'veg-mains', 'non-veg-mains', 'juices', 'desserts', 'special-combos']
 
 export const menu = [
   // Starters

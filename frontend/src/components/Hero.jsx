@@ -2,7 +2,7 @@ import { motion } from 'framer-motion'
 
 export default function Hero() {
   return (
-    <section className="relative h-screen min-h-[600px] flex items-end overflow-hidden">
+    <section className="relative min-h-[85vh] md:h-screen min-h-[560px] flex items-end overflow-hidden">
       <div className="absolute inset-0">
         <img
           src="https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1600&q=80"
@@ -12,7 +12,7 @@ export default function Hero() {
         <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/40 to-ink/10" />
       </div>
 
-      <div className="relative max-w-6xl mx-auto px-6 pb-20 md:pb-28 w-full">
+      <div className="relative max-w-6xl mx-auto px-5 sm:px-6 pt-28 pb-14 md:pb-24 w-full">
         <motion.p
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -26,7 +26,7 @@ export default function Hero() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.7, delay: 0.1 }}
-          className="font-display text-5xl md:text-7xl text-cream leading-[1.05] max-w-2xl"
+          className="font-display text-4xl sm:text-5xl md:text-7xl text-cream leading-[1.08] max-w-2xl"
         >
           A table, always waiting.
         </motion.h1>
@@ -45,7 +45,7 @@ export default function Hero() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.7, delay: 0.3 }}
-          className="mt-9 flex flex-wrap items-center gap-4"
+          className="mt-7 md:mt-9 flex flex-wrap items-center gap-3 sm:gap-4"
         >
           <a
             href="#menu"

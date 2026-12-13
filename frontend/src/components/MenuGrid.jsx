@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence } from 'framer-motion'
 import { collection, onSnapshot } from 'firebase/firestore'
 import { db } from '../firebase'
-import { menu as staticMenu, categories as staticCategories } from '../data/menu.js'
+import { categories as staticCategories } from '../data/menu.js'
 import CategoryTabs from './CategoryTabs.jsx'
 import MenuItemCard from './MenuItemCard.jsx'
 import ItemDetailModal from './ItemDetailModal.jsx'
@@ -40,11 +40,7 @@ export default function MenuGrid() {
     return () => unsub()
   }, [])
 
-  const mergedMenu = useMemo(() => {
-    const byId = new Map(staticMenu.map((m) => [String(m.id), { ...m, available: true }]))
-    firestoreItems.forEach((f) => byId.set(String(f.id), f))
-    return Array.from(byId.values())
-  }, [firestoreItems])
+  const mergedMenu = firestoreItems
 
   const dynamicCategories = useMemo(() => {
     const set = new Set(staticCategories)
@@ -74,6 +70,11 @@ export default function MenuGrid() {
           ))}
         </AnimatePresence>
       </div>
+      {filteredItems.length === 0 && (
+        <p className="text-center text-sm text-muted py-12">
+          No dishes added in this category yet.
+        </p>
+      )}
 
       <AnimatePresence>
         {selectedItem && (

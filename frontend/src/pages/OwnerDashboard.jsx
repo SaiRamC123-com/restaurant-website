@@ -569,7 +569,7 @@ export default function OwnerDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-surface text-ink pt-20 flex flex-col md:flex-row">
+    <div className="min-h-screen bg-surface text-ink flex flex-col md:flex-row">
       {/* Sidebar */}
       <aside className="w-full md:w-64 bg-ink text-cream p-6 flex flex-col justify-between shrink-0 print:hidden">
         <div>
@@ -607,7 +607,7 @@ export default function OwnerDashboard() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-6 md:p-10 overflow-y-auto">
+      <main className="flex-1 p-4 sm:p-6 md:p-10 overflow-y-auto">
         {liveAlert && (
           <div
             className={`mb-6 rounded-2xl p-4 border flex flex-wrap items-center justify-between gap-3 ${
@@ -660,7 +660,7 @@ export default function OwnerDashboard() {
               ].map((kpi) => (
                 <div key={kpi.label} className="bg-white border border-ink/10 rounded-2xl p-5">
                   <p className="font-mono text-xs uppercase tracking-wider text-muted">{kpi.label}</p>
-                  <p className="font-display text-2xl mt-2">{kpi.value}</p>
+                  <p className="font-body font-semibold text-2xl mt-2">{kpi.value}</p>
                 </div>
               ))}
             </div>
@@ -1454,7 +1454,7 @@ export default function OwnerDashboard() {
               ].map((m) => (
                 <div key={m.label} className="bg-white border border-ink/10 rounded-2xl p-4">
                   <p className="font-mono text-xs uppercase text-muted">{m.label}</p>
-                  <p className="font-display text-2xl mt-1">{m.value}</p>
+                  <p className="font-body font-semibold text-2xl mt-1">{m.value}</p>
                 </div>
               ))}
             </div>
@@ -1494,12 +1494,22 @@ export default function OwnerDashboard() {
                     <option key={c.id} value={c.id}>{c.label}</option>
                   ))}
                 </select>
-                <input
-                  placeholder="Prep time (e.g. 15 mins)"
-                  value={newMenu.preparationTime}
-                  onChange={(e) => setNewMenu({ ...newMenu, preparationTime: e.target.value })}
-                  className="px-4 py-2 rounded-xl border border-ink/15 text-sm"
-                />
+                <div className="flex items-center border border-ink/15 rounded-xl px-4 py-2 bg-white">
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="15"
+                    value={String(newMenu.preparationTime || '').replace(/\D/g, '')}
+                    onChange={(e) =>
+                      setNewMenu({
+                        ...newMenu,
+                        preparationTime: e.target.value ? `${e.target.value} mins` : '',
+                      })
+                    }
+                    className="w-full text-sm focus:outline-none"
+                  />
+                  <span className="text-xs font-mono text-muted ml-2">mins</span>
+                </div>
               </div>
               <textarea
                 rows={2}
@@ -1525,15 +1535,28 @@ export default function OwnerDashboard() {
                   />
                   Available
                 </label>
-                <input type="file" accept="image/*" onChange={handleImageUpload} className="text-xs" />
-                {uploadProgress > 0 && <span className="text-xs font-mono text-gold-dark">Uploading {uploadProgress}%...</span>}
+                <label className="cursor-pointer px-4 py-2 rounded-xl border border-dashed border-ink/25 bg-surface text-xs font-mono hover:border-gold">
+                  {newMenu.imageUrl ? 'Change Photo' : 'Choose Dish Photo'}
+                  <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                </label>
+                {uploadProgress > 0 && (
+                  <span className="text-xs font-mono text-gold-dark">Uploading {uploadProgress}%...</span>
+                )}
+                {newMenu.imageUrl && (
+                  <img
+                    src={newMenu.imageUrl}
+                    alt="Dish Preview"
+                    className="w-20 h-20 rounded-2xl object-cover border border-ink/15 shadow-sm"
+                  />
+                )}
               </div>
               <div className="flex gap-2">
                 <button
                   type="submit"
-                  className="bg-ink text-cream px-6 py-2.5 rounded-full text-sm hover:bg-gold hover:text-ink"
+                  disabled={uploadProgress > 0}
+                  className="bg-ink text-cream px-6 py-2.5 rounded-full text-sm hover:bg-gold hover:text-ink disabled:opacity-50"
                 >
-                  {editingMenuId ? 'Save Changes' : 'Add Dish'}
+                  {uploadProgress > 0 ? `Uploading ${uploadProgress}%...` : editingMenuId ? 'Save Changes' : 'Add Dish'}
                 </button>
                 {editingMenuId && (
                   <button
@@ -1559,12 +1582,19 @@ export default function OwnerDashboard() {
                 .map((item) => {
                   const avail = item.isAvailable ?? item.available ?? true
                   return (
-                    <div key={item.id} className="bg-white border border-ink/10 rounded-2xl p-5 flex justify-between items-center gap-3">
-                      <div>
-                        <h3 className="font-display text-lg">{item.name}</h3>
-                        <p className="text-xs text-muted">
-                          {item.category} • ₹{item.price}
-                        </p>
+                    <div key={item.id} className="bg-white border border-ink/10 rounded-2xl p-4 flex justify-between items-center gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={item.imageUrl || item.image || '/images/paneer-tikka.jpg'}
+                          alt={item.name}
+                          className="w-14 h-14 rounded-xl object-cover border border-ink/10 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <h3 className="font-display text-lg truncate">{item.name}</h3>
+                          <p className="text-xs text-muted">
+                            {item.category} • ₹{item.price}
+                          </p>
+                        </div>
                       </div>
                       <div className="flex items-center gap-2">
                         <button
@@ -1763,7 +1793,7 @@ export default function OwnerDashboard() {
                 ].map((c) => (
                   <div key={c.label} className="bg-white border border-ink/10 rounded-2xl p-5">
                     <p className="font-mono text-xs uppercase text-muted">{c.label}</p>
-                    <p className="font-display text-2xl mt-1">{c.value}</p>
+                    <p className="font-body font-semibold text-2xl mt-1">{c.value}</p>
                   </div>
                 ))}
               </div>
