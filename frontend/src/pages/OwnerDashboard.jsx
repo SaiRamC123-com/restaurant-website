@@ -468,38 +468,24 @@ export default function OwnerDashboard() {
 
   const handleImageUpload = (e) => {
     const file = e.target.files?.[0]
-    if (!file) return
-    if (!file.type.startsWith('image/')) return
-    const storageRef = ref(storage, `menu-images/${Date.now()}-${file.name}`)
-    const task = uploadBytesResumable(storageRef, file)
-    task.on(
-      'state_changed',
-      (snap) => setUploadProgress(Math.round((snap.bytesTransferred / snap.totalBytes) * 100)),
-      () => {
-        // Fallback to compressed Data URL if Firebase Storage rules block upload
-        setUploadProgress(0)
-        const reader = new FileReader()
-        reader.onload = (ev) => {
-          const img = new Image()
-          img.onload = () => {
-            const canvas = document.createElement('canvas')
-            const maxW = 600
-            const scale = Math.min(1, maxW / img.width)
-            canvas.width = img.width * scale
-            canvas.height = img.height * scale
-            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
-            setNewMenu((prev) => ({ ...prev, imageUrl: canvas.toDataURL('image/jpeg', 0.8) }))
-          }
-          img.src = ev.target.result
-        }
-        reader.readAsDataURL(file)
-      },
-      async () => {
-        const url = await getDownloadURL(task.snapshot.ref)
-        setNewMenu((prev) => ({ ...prev, imageUrl: url }))
+    if (!file || !file.type.startsWith('image/')) return
+    setUploadProgress(50)
+    const reader = new FileReader()
+    reader.onload = (ev) => {
+      const img = new Image()
+      img.onload = () => {
+        const canvas = document.createElement('canvas')
+        const maxW = 500
+        const scale = Math.min(1, maxW / img.width)
+        canvas.width = img.width * scale
+        canvas.height = img.height * scale
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
+        setNewMenu((prev) => ({ ...prev, imageUrl: canvas.toDataURL('image/jpeg', 0.75) }))
         setUploadProgress(0)
       }
-    )
+      img.src = ev.target.result
+    }
+    reader.readAsDataURL(file)
   }
 
   const handleAddMenu = async (e) => {
