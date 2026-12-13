@@ -58,7 +58,7 @@ export default function ItemDetailModal({ item, onClose }) {
 
         <div className="p-6">
           <p className="font-mono text-xs uppercase tracking-widest text-gold mb-2">
-            {item.category}
+            {item.category}{item.subCategory ? ` • ${item.subCategory}` : ''}
           </p>
           <h2 className="font-display text-3xl text-ink mb-3">{item.name}</h2>
           <p className="text-muted font-body leading-relaxed mb-6">{item.desc}</p>

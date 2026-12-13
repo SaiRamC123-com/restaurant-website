@@ -63,6 +63,11 @@ export default function MenuItemCard({ item, onOpen }) {
       </div>
 
       <div className="p-4">
+        {item.subCategory && (
+          <p className="font-mono text-[10px] uppercase tracking-wider text-gold-dark mb-1">
+            {item.subCategory}
+          </p>
+        )}
         <h3 className="font-display text-lg text-ink">{item.name}</h3>
         <p className="text-xs text-muted font-body mt-1 line-clamp-2">{item.desc}</p>
         <div className="flex items-center justify-between mt-3">
