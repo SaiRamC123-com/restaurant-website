@@ -81,9 +81,10 @@ async function gatherRestaurantMetrics(restaurantId) {
     const d = new Date()
     d.setDate(d.getDate() - i)
     const dateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d)
+    const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', weekday: 'long' }).format(d)
     const dayPaid = paidOrders.filter((o) => toISTDateStr(o.createdAt || o.orderedAt) === dateStr)
     const rev = dayPaid.reduce((s, o) => s + Number(o.totalAmount || o.subtotal || 0), 0)
-    dailyBreakdown.push({ dateStr, orders: dayPaid.length, revenue: rev })
+    dailyBreakdown.push({ dateStr, weekday, orders: dayPaid.length, revenue: rev })
   }
 
   const result = {
@@ -108,6 +109,14 @@ async function gatherRestaurantMetrics(restaurantId) {
 
 function buildDataBackedAnswer(question, m) {
   const q = question.toLowerCase()
+  const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+  const matchedDay = weekdays.find((w) => q.includes(w))
+  if (matchedDay) {
+    const found = (m.dailyBreakdown || []).find((d) => d.weekday.toLowerCase() === matchedDay)
+    if (found) {
+      return `${found.weekday} (${found.dateStr}): **₹${found.revenue}** (${found.orders} paid orders).`
+    }
+  }
   if (q.includes('yesterday') && !q.includes('week') && !q.includes('7') && !q.includes('past')) {
     const y = m.dailyBreakdown?.[1]
     return `Yesterday (${y?.dateStr || ''}): **₹${m.yesterdayRev}** (${y?.orders ?? 0} paid orders).`
