@@ -10,9 +10,17 @@ function toISTDateStr(ts) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d)
 }
 
+const METRICS_CACHE = new Map()
+const CACHE_TTL_MS = 60 * 1000
+
 async function gatherRestaurantMetrics(restaurantId) {
+  const cached = METRICS_CACHE.get(restaurantId)
+  if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
+    return { ...cached.data, cached: true }
+  }
+
   const [ordersSnap, menuSnap] = await Promise.all([
-    db.collection('orders').orderBy('createdAt', 'desc').limit(300).get(),
+    db.collection('orders').orderBy('createdAt', 'desc').limit(150).get(),
     db.collection('menuItems').get(),
   ])
 
@@ -78,7 +86,7 @@ async function gatherRestaurantMetrics(restaurantId) {
     dailyBreakdown.push({ dateStr, orders: dayPaid.length, revenue: rev })
   }
 
-  return {
+  const result = {
     todayRev,
     yesterdayRev,
     dailyBreakdown,
@@ -92,7 +100,10 @@ async function gatherRestaurantMetrics(restaurantId) {
     totalCustomers: Object.keys(custMap).length,
     rejectedCount,
     unavailableCount,
+    cached: false,
   }
+  METRICS_CACHE.set(restaurantId, { ts: Date.now(), data: result })
+  return result
 }
 
 function buildDataBackedAnswer(question, m) {
@@ -123,6 +134,7 @@ function buildDataBackedAnswer(question, m) {
 }
 
 router.post('/ask', verifyToken, requireRole('owner', 'manager'), async (req, res) => {
+  const startMs = Date.now()
   try {
     const { question } = req.body
     if (!question || !question.trim()) {
@@ -132,16 +144,21 @@ router.post('/ask', verifyToken, requireRole('owner', 'manager'), async (req, re
     const restaurantId = req.user.restaurantId || 'saffron-ember'
     const metrics = await gatherRestaurantMetrics(restaurantId)
     const answer = buildDataBackedAnswer(question.trim(), metrics)
+    const durationMs = Date.now() - startMs
 
-    await db.collection('growthAuditLogs').add({
-      restaurantId,
-      uid: req.user.uid,
-      email: req.user.email,
-      question: question.trim(),
-      createdAt: FieldValue.serverTimestamp(),
-    })
+    res.json({ answer, metrics, durationMs, cached: metrics.cached })
 
-    res.json({ answer, metrics })
+    // Non-blocking audit log
+    db.collection('growthAuditLogs')
+      .add({
+        restaurantId,
+        uid: req.user.uid,
+        email: req.user.email,
+        question: question.trim(),
+        durationMs,
+        createdAt: FieldValue.serverTimestamp(),
+      })
+      .catch(() => {})
   } catch (err) {
     console.error('Growth AI error:', err)
     res.status(500).json({ error: 'Failed to process Growth AI request' })
