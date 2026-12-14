@@ -200,19 +200,33 @@ export default function OwnerDashboard() {
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d)
   }
 
+  const ordersRef = useRef([])
   useEffect(() => {
-    const activeDeliveries = orders.filter(
-      (o) =>
-        o.orderType === 'delivery' &&
-        o.deliveryPartner &&
-        ['ready', 'served'].includes(o.orderStatus || o.status)
-    )
-    if (activeDeliveries.length === 0 || !navigator.geolocation) return
+    ordersRef.current = orders
+  }, [orders])
+
+  useEffect(() => {
+    if (!navigator.geolocation) return
 
     const pushLocation = () => {
+      const activeDeliveries = ordersRef.current.filter(
+        (o) =>
+          o.orderType === 'delivery' &&
+          o.deliveryPartner &&
+          ['ready', 'served'].includes(o.orderStatus || o.status)
+      )
+      if (activeDeliveries.length === 0) return
+
       navigator.geolocation.getCurrentPosition(async (pos) => {
         const lat = pos.coords.latitude
         const lng = pos.coords.longitude
+        const needsUpdate = activeDeliveries.some(
+          (o) =>
+            Math.abs((o.deliveryPartner?.lat || 0) - lat) > 0.0005 ||
+            Math.abs((o.deliveryPartner?.lng || 0) - lng) > 0.0005
+        )
+        if (!needsUpdate) return
+
         let readable = `${lat.toFixed(4)}, ${lng.toFixed(4)}`
         try {
           const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000'
@@ -237,10 +251,9 @@ export default function OwnerDashboard() {
       })
     }
 
-    pushLocation()
-    const timer = setInterval(pushLocation, 10000)
+    const timer = setInterval(pushLocation, 15000)
     return () => clearInterval(timer)
-  }, [orders])
+  }, [])
 
   const formatISTDateTime = (ts) => {
     if (!ts) return 'Just now'
