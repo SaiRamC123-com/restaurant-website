@@ -108,14 +108,22 @@ async function gatherRestaurantMetrics(restaurantId) {
 
 function buildDataBackedAnswer(question, m) {
   const q = question.toLowerCase()
-  if (q.includes('yesterday') || q.includes('day') || q.includes('week') || q.includes('revenue') || q.includes('sales')) {
+  if (q.includes('yesterday') && !q.includes('week') && !q.includes('7') && !q.includes('past')) {
+    const y = m.dailyBreakdown?.[1]
+    return `Yesterday (${y?.dateStr || ''}): **₹${m.yesterdayRev}** (${y?.orders ?? 0} paid orders).`
+  }
+  if (q.includes('today') && !q.includes('week') && !q.includes('7') && !q.includes('past')) {
+    const t = m.dailyBreakdown?.[0]
+    return `Today (${t?.dateStr || ''}): **₹${m.todayRev}** (${t?.orders ?? 0} paid orders).`
+  }
+  if (q.includes('day') || q.includes('week') || q.includes('past') || q.includes('revenue') || q.includes('sales')) {
     const daysText = (m.dailyBreakdown || [])
       .map((d, i) => {
         const label = i === 0 ? 'Today' : i === 1 ? 'Yesterday' : d.dateStr
-        return `- **${label} (${d.dateStr}):** ₹${d.revenue} (${d.orders} paid orders)`
+        return `- **${label}:** ₹${d.revenue} (${d.orders} paid orders)`
       })
       .join('\n')
-    return `**7-Day Revenue Breakdown (Actual Firestore Data):**\n${daysText}\n\n- **Average Order Value (AOV):** ₹${m.aov} across ${m.paidOrdersCount} paid orders.\n\n**Next Step:** Promote your top seller (${m.topItem ? m.topItem.name : 'your best combo'}) during evening hours to lift AOV.`
+    return `**7-Day Revenue Breakdown:**\n${daysText}`
   }
   if (q.includes('repeat') || q.includes('customer')) {
     return `**Customer Retention (Actual Data):**\n- **Total Unique Customers:** ${m.totalCustomers}\n- **Repeat Customers (2+ orders):** ${m.repeatCustomers}\n\n**Next Step:** Use the **Comeback Engine** tab to target customers who haven't ordered in 14+ days.`
