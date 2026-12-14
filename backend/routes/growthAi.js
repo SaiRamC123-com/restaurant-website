@@ -155,34 +155,50 @@ function buildDataBackedAnswer(question, m) {
   return `**Sharada Cafe Business Snapshot:**\n- **Today's Revenue:** ₹${m.todayRev} | **Yesterday:** ₹${m.yesterdayRev}\n- **Total Orders:** ${m.totalOrders} (${m.paidOrdersCount} paid) | **AOV:** ₹${m.aov}\n- **Top Item:** ${m.topItem ? m.topItem.name : 'None yet'} | **Repeat Customers:** ${m.repeatCustomers}\n\nAsk me about *yesterday's revenue*, *best-selling items*, *repeat customers*, *revenue leaks*, or *marketing ideas*!`
 }
 
-async function askGeminiWithMetrics(question, metrics) {
-  const apiKey = process.env.GEMINI_API_KEY
+async function askGroqWithMetrics(question, metrics, history = []) {
+  const apiKey = process.env.GROQ_API_KEY
   if (!apiKey) return null
 
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 8000)
   try {
-    const prompt = `You are GROWTH AI, the Intelligent Restaurant Business Manager for Sharada Cafe (Mysore).
-Answer the owner's question directly and concisely using ONLY the real Firestore metrics below. Never invent numbers.
-Metrics JSON: ${JSON.stringify(metrics)}
-Owner Question: ${question}`
+    const systemPrompt = `You are GROWTH AI, an intelligent, friendly Restaurant Business Consultant for Sharada Cafe (1082, Vinaya Marga, Siddhartha Layout, Mysore, Karnataka).
+You combine universal business knowledge (strategy, marketing, branding, pricing, break-even, menu engineering, food waste, staff operations, cash flow) with the restaurant's REAL Firestore metrics below.
+Rules:
+- Never invent restaurant-specific numbers. Clearly distinguish Actual Data vs. Estimates/Industry Advice.
+- Answer directly, conversationally, and practically.
+Live Firestore Metrics JSON: ${JSON.stringify(metrics)}`
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { maxOutputTokens: 450, temperature: 0.4 },
-        }),
-      }
-    )
+    const recentHistory = Array.isArray(history)
+      ? history.slice(-6).map((m) => ({
+          role: m.role === 'assistant' ? 'assistant' : 'user',
+          content: String(m.text || m.content || ''),
+        }))
+      : []
+
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: 'llama-3.3-70b-versatile',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          ...recentHistory,
+          { role: 'user', content: question },
+        ],
+        max_tokens: 600,
+        temperature: 0.5,
+      }),
+    })
     const data = await res.json()
-    if (data?.error) console.error('Gemini API error:', data.error.message)
-    return data?.candidates?.[0]?.content?.parts?.[0]?.text || null
-  } catch {
+    if (data?.error) console.error('Groq API error:', data.error.message)
+    return data?.choices?.[0]?.message?.content || null
+  } catch (err) {
+    console.error('Groq fetch error:', err.message)
     return null
   } finally {
     clearTimeout(timeout)
@@ -192,14 +208,14 @@ Owner Question: ${question}`
 router.post('/ask', verifyToken, requireRole('owner', 'manager'), async (req, res) => {
   const startMs = Date.now()
   try {
-    const { question } = req.body
+    const { question, history = [] } = req.body
     if (!question || !question.trim()) {
       return res.status(400).json({ error: 'Question is required' })
     }
 
     const restaurantId = req.user.restaurantId || 'saffron-ember'
     const metrics = await gatherRestaurantMetrics(restaurantId)
-    const aiAnswer = await askGeminiWithMetrics(question.trim(), metrics)
+    const aiAnswer = await askGroqWithMetrics(question.trim(), metrics, history)
     const answer = aiAnswer || buildDataBackedAnswer(question.trim(), metrics)
     const durationMs = Date.now() - startMs
 

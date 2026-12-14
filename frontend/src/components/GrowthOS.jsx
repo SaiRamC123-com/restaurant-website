@@ -166,7 +166,7 @@ export default function GrowthOS({ orders = [], menuItems = [] }) {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ question: q }),
+        body: JSON.stringify({ question: q, history: messages.slice(-6) }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to get response')
