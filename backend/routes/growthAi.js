@@ -150,6 +150,39 @@ function buildDataBackedAnswer(question, m) {
   return `**Sharada Cafe Business Snapshot:**\n- **Today's Revenue:** ₹${m.todayRev} | **Yesterday:** ₹${m.yesterdayRev}\n- **Total Orders:** ${m.totalOrders} (${m.paidOrdersCount} paid) | **AOV:** ₹${m.aov}\n- **Top Item:** ${m.topItem ? m.topItem.name : 'None yet'} | **Repeat Customers:** ${m.repeatCustomers}\n\nAsk me about *yesterday's revenue*, *best-selling items*, *repeat customers*, *revenue leaks*, or *marketing ideas*!`
 }
 
+async function askGeminiWithMetrics(question, metrics) {
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey) return null
+
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 8000)
+  try {
+    const prompt = `You are GROWTH AI, the Intelligent Restaurant Business Manager for Sharada Cafe (Mysore).
+Answer the owner's question directly and concisely using ONLY the real Firestore metrics below. Never invent numbers.
+Metrics JSON: ${JSON.stringify(metrics)}
+Owner Question: ${question}`
+
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: 450, temperature: 0.4 },
+        }),
+      }
+    )
+    const data = await res.json()
+    return data?.candidates?.[0]?.content?.parts?.[0]?.text || null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
 router.post('/ask', verifyToken, requireRole('owner', 'manager'), async (req, res) => {
   const startMs = Date.now()
   try {
@@ -160,7 +193,8 @@ router.post('/ask', verifyToken, requireRole('owner', 'manager'), async (req, re
 
     const restaurantId = req.user.restaurantId || 'saffron-ember'
     const metrics = await gatherRestaurantMetrics(restaurantId)
-    const answer = buildDataBackedAnswer(question.trim(), metrics)
+    const aiAnswer = await askGeminiWithMetrics(question.trim(), metrics)
+    const answer = aiAnswer || buildDataBackedAnswer(question.trim(), metrics)
     const durationMs = Date.now() - startMs
 
     res.json({ answer, metrics, durationMs, cached: metrics.cached })
