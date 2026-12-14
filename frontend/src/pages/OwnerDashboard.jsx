@@ -17,6 +17,7 @@ import { useAuth } from '../context/AuthContext'
 import { playNotificationSound } from '../utils/sound'
 import { speakOrderAlert } from '../utils/voice'
 import DigitalInvoiceCard from '../components/DigitalInvoiceCard'
+import GrowthOS from '../components/GrowthOS'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   ResponsiveContainer,
@@ -42,6 +43,7 @@ import {
   Printer,
   Plus,
   Trash2,
+  Sparkles,
 } from 'lucide-react'
 
 const NAV_ITEMS = [
@@ -52,6 +54,7 @@ const NAV_ITEMS = [
   { id: 'menu', label: 'Menu Management', icon: BookOpen },
   { id: 'kitchen', label: 'Kitchen View', icon: ChefHat },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+  { id: 'growth', label: 'Growth OS', icon: Sparkles },
   { id: 'staff', label: 'Staff', icon: UserCog },
   { id: 'settings', label: 'Settings', icon: Settings },
 ]
@@ -1845,6 +1848,10 @@ export default function OwnerDashboard() {
             </div>
           )
         })()}
+
+        {activeTab === 'growth' && (
+          <GrowthOS orders={genuineOrders} menuItems={menuItems} />
+        )}
 
         {activeTab === 'staff' && (
           <div className="space-y-6">
