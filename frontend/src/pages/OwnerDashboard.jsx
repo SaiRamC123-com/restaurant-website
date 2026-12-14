@@ -215,7 +215,8 @@ export default function OwnerDashboard() {
         const lng = pos.coords.longitude
         let readable = `${lat.toFixed(4)}, ${lng.toFixed(4)}`
         try {
-          const res = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`)
+          const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+          const res = await fetch(`${apiBase}/api/geocode/reverse?lat=${lat}&lon=${lng}`)
           const data = await res.json()
           const p = data?.features?.[0]?.properties
           if (p) {

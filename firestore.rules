@@ -92,5 +92,10 @@ service cloud.firestore {
       allow read: if true;
       allow write: if hasRole(['owner', 'manager', 'kitchen']);
     }
+
+    // Growth OS Campaigns
+    match /growthCampaigns/{campaignId} {
+      allow read, write: if hasRole(['owner', 'manager']);
+    }
   }
 }
