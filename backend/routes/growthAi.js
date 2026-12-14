@@ -109,6 +109,11 @@ async function gatherRestaurantMetrics(restaurantId) {
 
 function buildDataBackedAnswer(question, m) {
   const q = question.toLowerCase()
+  if (q.includes('increas') || q.includes('grow') || q.includes('trend') || q.includes('decreas')) {
+    const days = m.dailyBreakdown || []
+    const peak = [...days].sort((a, b) => b.revenue - a.revenue)[0]
+    return `Not quite every day—your sales peaked on **${peak?.weekday || peak?.dateStr}** at **₹${peak?.revenue ?? 0}** (${peak?.orders ?? 0} paid orders), and today is at **₹${m.todayRev}** so far. To build steady daily growth, try promoting **${m.topItem ? m.topItem.name : 'your top combo'}** during evening hours!`
+  }
   const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
   const matchedDay = weekdays.find((w) => q.includes(w))
   if (matchedDay) {
