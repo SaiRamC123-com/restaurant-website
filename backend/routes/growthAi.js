@@ -68,9 +68,20 @@ async function gatherRestaurantMetrics(restaurantId) {
   const rejectedCount = orders.filter((o) => o.orderStatus === 'rejected' || o.orderStatus === 'cancelled').length
   const unavailableCount = menuItems.filter((m) => m.isAvailable === false || m.available === false).length
 
+  const dailyBreakdown = []
+  for (let i = 0; i < 7; i++) {
+    const d = new Date()
+    d.setDate(d.getDate() - i)
+    const dateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d)
+    const dayPaid = paidOrders.filter((o) => toISTDateStr(o.createdAt || o.orderedAt) === dateStr)
+    const rev = dayPaid.reduce((s, o) => s + Number(o.totalAmount || o.subtotal || 0), 0)
+    dailyBreakdown.push({ dateStr, orders: dayPaid.length, revenue: rev })
+  }
+
   return {
     todayRev,
     yesterdayRev,
+    dailyBreakdown,
     totalRev,
     totalOrders: orders.length,
     paidOrdersCount: paidOrders.length,
@@ -86,8 +97,14 @@ async function gatherRestaurantMetrics(restaurantId) {
 
 function buildDataBackedAnswer(question, m) {
   const q = question.toLowerCase()
-  if (q.includes('yesterday') || q.includes('revenue') || q.includes('sales')) {
-    return `**Sales Summary (Actual Firestore Data):**\n- **Today's Verified Revenue:** ₹${m.todayRev}\n- **Yesterday's Verified Revenue:** ₹${m.yesterdayRev}\n- **Average Order Value (AOV):** ₹${m.aov} across ${m.paidOrdersCount} paid orders.\n\n**Next Step:** Promote your top seller (${m.topItem ? m.topItem.name : 'your best combo'}) during evening hours to lift AOV.`
+  if (q.includes('yesterday') || q.includes('day') || q.includes('week') || q.includes('revenue') || q.includes('sales')) {
+    const daysText = (m.dailyBreakdown || [])
+      .map((d, i) => {
+        const label = i === 0 ? 'Today' : i === 1 ? 'Yesterday' : d.dateStr
+        return `- **${label} (${d.dateStr}):** ₹${d.revenue} (${d.orders} paid orders)`
+      })
+      .join('\n')
+    return `**7-Day Revenue Breakdown (Actual Firestore Data):**\n${daysText}\n\n- **Average Order Value (AOV):** ₹${m.aov} across ${m.paidOrdersCount} paid orders.\n\n**Next Step:** Promote your top seller (${m.topItem ? m.topItem.name : 'your best combo'}) during evening hours to lift AOV.`
   }
   if (q.includes('repeat') || q.includes('customer')) {
     return `**Customer Retention (Actual Data):**\n- **Total Unique Customers:** ${m.totalCustomers}\n- **Repeat Customers (2+ orders):** ${m.repeatCustomers}\n\n**Next Step:** Use the **Comeback Engine** tab to target customers who haven't ordered in 14+ days.`
