@@ -163,7 +163,7 @@ Metrics JSON: ${JSON.stringify(metrics)}
 Owner Question: ${question}`
 
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -175,6 +175,7 @@ Owner Question: ${question}`
       }
     )
     const data = await res.json()
+    if (data?.error) console.error('Gemini API error:', data.error.message)
     return data?.candidates?.[0]?.content?.parts?.[0]?.text || null
   } catch {
     return null
