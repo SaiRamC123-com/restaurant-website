@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { collection, addDoc, onSnapshot, serverTimestamp } from 'firebase/firestore'
 import { db } from '../firebase'
+import { useAuth } from '../context/AuthContext'
 import {
   TrendingUp,
   Megaphone,
@@ -10,9 +11,15 @@ import {
   Globe,
   Sparkles,
   Check,
+  Bot,
+  Send,
+  Trash2,
 } from 'lucide-react'
 
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+
 const SUB_TABS = [
+  { id: 'ai', label: 'Growth AI', icon: Bot },
   { id: 'intelligence', label: 'Growth Intelligence', icon: TrendingUp },
   { id: 'marketing', label: 'AI Marketing Studio', icon: Megaphone },
   { id: 'reputation', label: 'Reputation Recovery', icon: MessageSquareHeart },
@@ -21,12 +28,29 @@ const SUB_TABS = [
   { id: 'presence', label: 'Digital Presence', icon: Globe },
 ]
 
+const SUGGESTED_QUESTIONS = [
+  'What was my revenue yesterday?',
+  'Which items should I promote?',
+  'How many repeat customers do I have?',
+  'Create a 7-day marketing strategy in English & Kannada.',
+  'Where are my revenue leaks?',
+]
+
 export default function GrowthOS({ orders = [], menuItems = [] }) {
-  const [subTab, setSubTab] = useState('intelligence')
+  const { getToken } = useAuth()
+  const [subTab, setSubTab] = useState('ai')
   const [campaigns, setCampaigns] = useState([])
   const [campaignDish, setCampaignDish] = useState('')
   const [campaignLang, setCampaignLang] = useState('en')
   const [costInputs, setCostInputs] = useState({})
+  const [chatInput, setChatInput] = useState('')
+  const [chatLoading, setChatLoading] = useState(false)
+  const [messages, setMessages] = useState([
+    {
+      role: 'assistant',
+      text: 'Hello! I am **GROWTH AI**, your Intelligent Restaurant Business Manager for Sharada Cafe. Ask me about yesterday’s revenue, best-selling dishes, repeat customers, or marketing ideas.',
+    },
+  ])
 
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'growthCampaigns'), (snap) => {
@@ -128,13 +152,57 @@ export default function GrowthOS({ orders = [], menuItems = [] }) {
     setCampaignDish('')
   }
 
+  const askGrowthAI = async (questionText) => {
+    const q = (questionText || chatInput).trim()
+    if (!q || chatLoading) return
+    setMessages((prev) => [...prev, { role: 'user', text: q }])
+    if (!questionText) setChatInput('')
+    setChatLoading(true)
+    try {
+      const token = await getToken()
+      const res = await fetch(`${API_BASE}/api/growth-ai/ask`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ question: q }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to get response')
+      setMessages((prev) => [...prev, { role: 'assistant', text: data.answer }])
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        { role: 'assistant', text: `Unable to reach Growth AI: ${err.message}` },
+      ])
+    } finally {
+      setChatLoading(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
-        <p className="font-mono text-xs uppercase tracking-[0.25em] text-gold-dark flex items-center gap-1.5">
+        <p className="font-mono text-xs uppercase tracking-[0.25em] text-purple-700 flex items-center gap-1.5">
           <Sparkles className="w-3.5 h-3.5" /> Restaurant Growth OS
         </p>
         <h1 className="font-display text-3xl mt-1">Growth &amp; Intelligence Suite</h1>
+      </div>
+
+      {/* Daily Growth Briefing */}
+      <div className="bg-gradient-to-r from-purple-50 via-white to-cream/50 border border-purple-200 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="font-mono text-[11px] uppercase tracking-wider text-purple-800">
+            Daily Growth Briefing
+          </p>
+          <p className="text-sm text-ink mt-1">
+            <strong>Top Dish:</strong> {itemStats[0] ? `${itemStats[0].name} (${itemStats[0].qty} sold)` : 'No orders yet'} •{' '}
+            <strong>AOV:</strong> ₹{aov} •{' '}
+            <strong>Lapsed (14d+):</strong> {lapsedCustomers.length} customers
+          </p>
+        </div>
+        <span className="font-mono text-[11px] text-muted">Live Firestore Data</span>
       </div>
 
       {/* Sub-navigation */}
@@ -156,6 +224,88 @@ export default function GrowthOS({ orders = [], menuItems = [] }) {
           )
         })}
       </div>
+
+      {subTab === 'ai' && (
+        <div className="bg-white border border-purple-200 rounded-3xl overflow-hidden flex flex-col h-[540px]">
+          <div className="bg-purple-950 text-white px-6 py-4 flex items-center justify-between">
+            <div>
+              <h2 className="font-display text-xl flex items-center gap-2">
+                <Bot className="w-5 h-5 text-purple-300" /> GROWTH AI
+              </h2>
+              <p className="text-xs text-purple-200">Your Intelligent Restaurant Business Manager</p>
+            </div>
+            <button
+              onClick={() =>
+                setMessages([
+                  {
+                    role: 'assistant',
+                    text: 'New conversation started. Ask me anything about Sharada Cafe!',
+                  },
+                ])
+              }
+              className="flex items-center gap-1 text-xs font-mono uppercase px-3 py-1.5 rounded-full border border-purple-400/40 hover:bg-purple-900"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Clear
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-surface">
+            {messages.map((m, idx) => (
+              <div
+                key={idx}
+                className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
+              >
+                <div
+                  className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm whitespace-pre-line ${
+                    m.role === 'user'
+                      ? 'bg-purple-900 text-white'
+                      : 'bg-purple-50 border border-purple-100 text-ink'
+                  }`}
+                >
+                  {m.text}
+                </div>
+              </div>
+            ))}
+            {chatLoading && (
+              <p className="text-xs font-mono text-purple-700">Analyzing live restaurant data...</p>
+            )}
+          </div>
+
+          <div className="px-4 py-2 border-t border-ink/10 flex gap-2 overflow-x-auto scrollbar-none bg-white">
+            {SUGGESTED_QUESTIONS.map((q) => (
+              <button
+                key={q}
+                onClick={() => askGrowthAI(q)}
+                className="shrink-0 text-[11px] px-3 py-1.5 rounded-full bg-purple-50 text-purple-900 border border-purple-200 hover:bg-purple-100"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              askGrowthAI()
+            }}
+            className="p-4 border-t border-ink/10 flex gap-2 bg-white"
+          >
+            <input
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              placeholder="Ask Growth AI about sales, menu, customers, or marketing..."
+              className="flex-1 px-4 py-2.5 rounded-full border border-ink/15 text-sm focus:outline-none focus:border-purple-700"
+            />
+            <button
+              type="submit"
+              disabled={chatLoading}
+              className="px-5 py-2.5 rounded-full bg-purple-900 text-white text-xs font-mono uppercase flex items-center gap-1.5 hover:bg-purple-800 disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" /> Send
+            </button>
+          </form>
+        </div>
+      )}
 
       {subTab === 'intelligence' && (
         <div className="space-y-6">
